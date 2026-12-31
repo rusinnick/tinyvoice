@@ -70,8 +70,8 @@ The remote's microphone sends sound only while its mic button has been pressed. 
 | Anywhere else | Hold the remote's mic button | Pick an app, and it searches there |
 | Tiny Voice's own screen | Hold the remote's mic button | Shows the text, language and timings |
 
-The app list is every installed app that declares Android's search action or opens YouTube links. Declaring it does not
-guarantee that the app shows results.
+The app list is every installed app that declares Android's search action or opens links from a popular video site.
+Declaring it does not guarantee that the app shows results.
 
 ## Models
 
@@ -84,13 +84,8 @@ pinned, so an update brings whatever is published at that moment, and there is n
 
 ## Status
 
-| What | State |
-|---|---|
-| Lampa's mic button | Worked with version 1.2; not rechecked since |
-| SmartTube's mic button | **Gives no text**, cause unknown |
-| Test screen, app list, model download, hints and sound level | Built, **not yet tried on the projector** |
-
-On the projector, a 5 second phrase took about 1.4 s to recognize.
+The test screen, app list, model download, hints and sound level are built but **not yet tried on the projector**.
+There, a 5 second phrase took about 1.4 s to recognize.
 
 ### Language detection
 
@@ -105,11 +100,19 @@ Tested on a PC with 60 English and 60 Russian read sentences from [FLEURS](https
 Most misses are clips in which no speech was found. This was clean speech, not the projector's remote, and mixed Russian
 and English was not tested.
 
-## CI
+## CI and releases
 
-GitHub Actions builds the APK on every push to `main` and on pull requests, and keeps it for 7 days. By default it is
-signed with a throwaway key, so it cannot update an installed app. To change that, store your keystore as a repository
-secret:
+GitHub Actions builds the APK on every push to `main` and on pull requests, and keeps it as a workflow artifact for
+7 days. A release is published only when you push a `v<versionName>` tag, with the APK attached:
+
+```sh
+git tag v1.6 && git push origin v1.6
+```
+
+For the next release, first raise `versionCode` and `versionName` in `AndroidManifest.xml`.
+
+Releases need your signing key as a repository secret. Without it, the build is signed with a throwaway key, which
+cannot update an installed app, and a tag build fails instead of releasing:
 
 ```sh
 base64 -w0 debug.keystore | gh secret set DEBUG_KEYSTORE_BASE64
