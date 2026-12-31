@@ -2,45 +2,44 @@ package local.tinyvoice;
 
 import android.content.Context;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.zip.GZIPInputStream;
 
-/** TinyASR through jni/engine.c. The models ship packed inside the APK and are unpacked on first use. */
+/** TinyASR through jni/engine.c. Models holds the downloading. */
 final class Engine {
-    private static final String[] MODELS = { "en-ru-uk.tzf", "silero_vad.onnx", "tinylid.bin" };
     private static boolean loaded;
+
+    static { System.loadLibrary("tinyvoice"); }
 
     private static native byte[] load(String dir);
     private static native byte[] run(float[] pcm);
+    private static native void unload();
+    private static native byte[] check(String asr, String vad, String lid);
 
     static synchronized void prepare(Context context) throws IOException {
         if (loaded) return;
-        System.loadLibrary("tinyvoice");
         File dir = context.getFilesDir();
-        long apk = new File(context.getPackageCodePath()).lastModified();
-        for (String name : MODELS) {
-            File file = new File(dir, name);
-            if (file.exists() && file.lastModified() >= apk) continue;
-            File part = new File(dir, name + ".part");
-            try (InputStream in = new GZIPInputStream(context.getAssets().open(name + ".pack"));
-                 OutputStream out = new FileOutputStream(part)) {
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            }
-            if (!part.renameTo(file)) throw new IOException("cannot save " + name);
-        }
+        if (!Models.ready(dir)) throw new IOException("the models are not downloaded yet");
         byte[] error = load(dir.getPath());
         if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
         loaded = true;
     }
 
+    /** Tries downloaded model files and, if they work, has them replace the ones in use. */
+    static synchronized void install(File asr, File vad, File lid, Runnable rename) throws IOException {
+        unload();               // first: the projector has little memory for two sets
+        loaded = false;
+        byte[] error = check(asr.getPath(), vad.getPath(), lid.getPath());
+        if (error != null) {
+            throw new IOException("the new models do not work: " + new String(error, StandardCharsets.UTF_8));
+        }
+        rename.run();
+    }
+
     /** Returns {language, text}; both are empty if there was no speech. */
     static synchronized String[] recognize(short[] pcm, int length) throws IOException {
+        if (!loaded) throw new IOException("the models are being replaced");
         byte[] result = run(normalize(pcm, length));
         if (result == null) throw new IOException("recognition failed");
         return new String(result, StandardCharsets.UTF_8).split("\n", 2);

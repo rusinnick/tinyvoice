@@ -11,6 +11,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** A panel over the current app with one line of text, and the speech recognition behind it. */
@@ -18,6 +19,7 @@ abstract class Panel extends Activity implements RecognitionListener {
     static final String HOLD = "Hold the mic button on the remote and speak";
 
     protected TextView text;
+    protected LinearLayout box;           // the rounded panel around the text
     protected SpeechRecognizer recognizer;
 
     @Override protected void onCreate(Bundle saved) {
@@ -26,15 +28,19 @@ abstract class Panel extends Activity implements RecognitionListener {
         text.setTextSize(30);
         text.setTextColor(Color.WHITE);
         text.setGravity(Gravity.CENTER);
-        text.setPadding(70, 40, 70, 40);
         GradientDrawable back = new GradientDrawable();
         back.setColor(0xEE202124);
         back.setCornerRadius(40);
-        text.setBackground(back);
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(70, 40, 70, 40);
+        box.setBackground(back);
+        box.addView(text);
         FrameLayout frame = new FrameLayout(this);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         p.bottomMargin = 90;
-        frame.addView(text, p);
+        frame.addView(box, p);
         setContentView(frame);
     }
 

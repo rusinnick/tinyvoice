@@ -1,28 +1,25 @@
 # Tiny Voice
 
-Offline voice input in **English and Russian** for an Android TV projector. Speech is recognized on the device with
-Telegram's [TinyASR](https://github.com/dkaraush/tinyasr); the app has no internet permission.
+[![build](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml/badge.svg)](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml)
+
+Voice input and voice search in **English and Russian** for an Android TV projector. Speech is recognized on the device
+with Telegram's [TinyASR](https://github.com/dkaraush/tinyasr): no cloud service, and audio never leaves the projector.
 
 Made for the XGIMI H6 4K (Android 9, 32-bit ARM).
 
-## What it does
+## Features
 
-- Acts as Android's speech recognition service, so apps' own mic buttons can use it.
-- Answers `android.speech.action.RECOGNIZE_SPEECH` with a small listening panel.
-- Searches an app you pick when you hold the remote's mic button outside an app's voice field.
-- Picks English or Russian for each phrase with TinyLID.
-- Boosts the remote's very quiet microphone before recognizing.
-- Reminds you to hold the remote's mic button, and reports the sound level for apps' mic animations.
+- **Voice input in apps:** acts as Android's speech recognition service, so apps' own mic buttons use it. Also answers
+  `android.speech.action.RECOGNIZE_SPEECH` with a small listening panel.
+- **Voice search from the remote:** hold the mic button anywhere, speak, and pick which app to search.
+- **Test screen:** see what gets recognized, in which language, and how long it took.
+- **Models on demand:** a small APK; you download and update the models with a button.
+- Chooses English or Russian for each phrase, boosts the remote's very quiet microphone, and reminds you to hold the
+  button.
 
-## How to use
+## Getting started
 
-1. Press the mic button inside an app.
-2. **Hold the mic button on the remote** and speak.
-3. Release it. The text appears in the app.
-
-The remote's microphone sends sound only while its button has been pressed, so the on-screen button alone is not enough.
-
-## Build
+### 1. Build
 
 On Linux x86_64 with `git`, `curl`, `unzip`, `zip` and `gcc`:
 
@@ -31,57 +28,69 @@ On Linux x86_64 with `git`, `curl`, `unzip`, `zip` and `gcc`:
 ./build.sh         # tinyvoice.apk
 ```
 
-No Gradle. The first build clones TinyASR and its models, at a pinned commit, into `third_party/`, and creates
-`debug.keystore`. **Keep it:** Android accepts an update only if it is signed with the same key.
+No Gradle. The first build clones TinyASR, at a pinned commit, into `third_party/`, and creates `debug.keystore`.
+**Keep it:** Android accepts an update only if it is signed with the same key.
 
-## Install
+### 2. Install
 
-Needs `adb` connected to the projector.
+With `adb` connected to the projector:
 
 ```sh
 adb install -r tinyvoice.apk
 adb shell pm grant local.tinyvoice android.permission.RECORD_AUDIO
+adb shell settings get secure voice_recognition_service    # note the current one, to be able to go back
 adb shell settings put secure voice_recognition_service local.tinyvoice/local.tinyvoice.TinyRecognitionService
 ```
 
-The last command makes Tiny Voice the system's speech service, replacing the current one. To see which one that is before
-you change it:
+### 3. Download the models
 
-```sh
-adb shell settings get secure voice_recognition_service
-```
+Open **Tiny Voice** on the projector and press **Download models**.
 
-## Test screen
+### 4. Turn on the remote's mic button (optional)
 
-Open **Tiny Voice** from the home screen and hold the remote's mic button. It shows the recognized text, the language,
-and the recording and recognition times for the last five phrases.
-
-## Remote mic button (optional)
-
-Hold the remote's mic button on any screen and speak, then pick where to search. The list is every installed app that
-declares Android's search action or opens YouTube links. Declaring it does not guarantee that the app shows results. It stays out of the way while an
-app's own mic is listening. It catches the key through an accessibility service, which sees keys but not screen contents.
+Needed only for voice search from the remote. It uses an accessibility service, which sees key presses but not screen
+contents.
 
 ```sh
 adb shell settings put secure enabled_accessibility_services local.tinyvoice/local.tinyvoice.KeyService
 adb shell settings put secure accessibility_enabled 1
 ```
 
-The first command replaces the list of enabled accessibility services. If you use others, add them to it, separated by
-`:`.
-
+The first command **replaces** the list of enabled accessibility services. If you use others, add them, separated by `:`.
 If the older separate Voice Button app is installed, remove it first: `adb uninstall local.voicebutton`.
+
+## Using it
+
+The remote's microphone sends sound only while its mic button has been pressed. Every way of using voice needs you to
+**hold that button while you speak**.
+
+| Where | What to do | Result |
+|---|---|---|
+| In an app | Press the app's mic, then hold the remote's mic button | The text goes into that app |
+| Anywhere else | Hold the remote's mic button | Pick an app, and it searches there |
+| Tiny Voice's own screen | Hold the remote's mic button | Shows the text, language and timings |
+
+The app list is every installed app that declares Android's search action or opens YouTube links. Declaring it does not
+guarantee that the app shows results.
+
+## Models
+
+Nothing is downloaded automatically. The **Download models** button fetches about 39 MB (45 MB unpacked) from
+[Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR). That is the only use of the internet permission.
+
+Afterwards the button reads **Update models** and fetches whatever has changed. Each file is checked against the SHA-256
+that Hugging Face lists, and new models replace the old ones only if the app can load them. The model version is not
+pinned, so an update brings whatever is published at that moment, and there is no rollback.
 
 ## Status
 
 | What | State |
 |---|---|
-| Lampa's mic button | Works (checked with version 1.2) |
+| Lampa's mic button | Worked with version 1.2; not rechecked since |
 | SmartTube's mic button | **Gives no text**, cause unknown |
-| Hint, sound level, no trailing period (1.3) | Built, not yet tried on the projector |
-| Remote mic button inside Tiny Voice (1.4) | Built, not yet tried on the projector |
+| Test screen, app list, model download, hints and sound level | Built, **not yet tried on the projector** |
 
-On the projector, a 5 second phrase takes about 1.4 s to recognize.
+On the projector, a 5 second phrase took about 1.4 s to recognize.
 
 ### Language detection
 
@@ -93,10 +102,20 @@ Tested on a PC with 60 English and 60 Russian read sentences from [FLEURS](https
 | 2 s | 60 / 60 | 52 / 60 |
 | 3 s and full | all | all |
 
-Most misses are clips in which no speech was found. This was clean speech, not the projector's remote, and mixed
-Russian and English was not tested.
+Most misses are clips in which no speech was found. This was clean speech, not the projector's remote, and mixed Russian
+and English was not tested.
+
+## CI
+
+GitHub Actions builds the APK on every push to `main` and on pull requests, and keeps it for 7 days. By default it is
+signed with a throwaway key, so it cannot update an installed app. To change that, store your keystore as a repository
+secret:
+
+```sh
+base64 -w0 debug.keystore | gh secret set DEBUG_KEYSTORE_BASE64
+```
 
 ## Credits
 
 [TinyASR and TinyLID](https://github.com/dkaraush/tinyasr) (Apache 2.0),
-[model weights](https://huggingface.co/TelegramMessenger/TinyASR), and Silero VAD, which ships with them.
+[model weights](https://huggingface.co/TelegramMessenger/TinyASR), and Silero VAD, which is published with them.

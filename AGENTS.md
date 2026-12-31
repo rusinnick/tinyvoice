@@ -8,12 +8,13 @@ and how to build and install it.
 | Path | Role |
 |---|---|
 | `src/local/tinyvoice/TinyRecognitionService.java` | Recording, end-of-speech detection, callbacks to apps, hint, log |
-| `src/local/tinyvoice/Engine.java` | Unpacks the models, normalizes gain, calls the native code |
+| `src/local/tinyvoice/Engine.java` | Loads the models, normalizes gain, calls the native code |
 | `src/local/tinyvoice/Panel.java` | Panel UI and recognizer shared by the two activities |
 | `src/local/tinyvoice/RecognizeActivity.java` | Panel for `RECOGNIZE_SPEECH` |
 | `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5) |
 | `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
 | `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen |
+| `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; no Android imports |
 | `jni/engine.c` | Language detection, then recognition; JNI entry points |
 | `test/cli.c` | Runs the same engine on raw recordings |
 | `build.sh` | Whole build, no Gradle |
@@ -29,8 +30,9 @@ Test there first. After `./build.sh` has run once (it fetches TinyASR), from the
 export RUSTUP_HOME=$PWD/../tools/rustup CARGO_HOME=$PWD/../tools/cargo
 ../tools/cargo/bin/cargo build --release --features c-api \
     --manifest-path third_party/tinyasr/Cargo.toml --target-dir "$PWD/build/host"
-mkdir -p build/models
-for f in third_party/tinyasr/models/*.gz; do gunzip -c "$f" > "build/models/$(basename "$f" .gz)"; done
+# models, fetched by the app's own downloader
+../tools/jdk/bin/javac -d build/java src/local/tinyvoice/Models.java test/local/tinyvoice/Download.java
+../tools/jdk/bin/java -cp build/java local.tinyvoice.Download build/models
 gcc -O2 -Ithird_party/tinyasr/include -Ijni test/cli.c jni/engine.c \
     build/host/release/libtinyasr.a -lm -ldl -lpthread -o build/cli
 build/cli build/models 0 recording.pcm    # 16 kHz mono s16; 0 = same gain rule as the app
@@ -59,7 +61,8 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 - **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
 - Rust must be built for ARM with `+neon`, or the build fails.
-- TinyASR is pinned to a commit in `build.sh`.
+- TinyASR is pinned to a commit in `build.sh`, the models are whatever Hugging Face has when the user presses the button, so PC tests may use newer ones than a device.
+- The internet permission is for the model download only, and only from the button. Never send audio or text anywhere.
 - Sign updates with the existing `debug.keystore`.
 - `KeyService` must ignore the mic key while an app's own mic is recording.
 - Raise `versionCode` in `AndroidManifest.xml` for each installed change.

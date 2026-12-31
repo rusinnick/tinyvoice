@@ -21,7 +21,8 @@ public class RecognizeActivity extends Panel {
     }
 
     @Override public void onError(int code) {
-        text.setText("I didn't hear anything");
+        text.setText(code == SpeechRecognizer.ERROR_NETWORK
+                ? "Open Tiny Voice to download the speech models" : "I didn't hear anything");
         new Handler().postDelayed(this::finish, 2500);
     }
 

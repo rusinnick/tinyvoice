@@ -2,8 +2,10 @@ package local.tinyvoice;
 
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
 import android.speech.SpeechRecognizer;
 import android.view.KeyEvent;
+import android.widget.Button;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Locale;
@@ -15,19 +17,52 @@ public class TestActivity extends Panel {
 
     private final LinkedList<String> history = new LinkedList<>();
     private boolean busy;
+    private final Handler handler = new Handler();
+
+    private Button update;
+
+    /** Follows a download or update until it ends. */
+    private final Runnable progress = new Runnable() {
+        @Override public void run() {
+            boolean running = Models.running(), ready = Models.ready(getFilesDir());
+            update.setEnabled(!running);
+            update.setText(ready ? "Update models" : "Download models (39 MB)");
+            if (running) {
+                show(Models.percent() < 100 ? "Downloading speech models… " + Models.percent() + "%" : "Checking the models…");
+                handler.postDelayed(this, 500);
+            } else {
+                String ended = Models.result(), next = ready ? HOLD : "The speech models are not downloaded";
+                show(ended == null ? next : ended + "\n" + next);
+            }
+        }
+    };
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        show(HOLD);
+        update = new Button(this);
+        update.setTextSize(22);
+        update.setOnClickListener(v -> {
+            release();
+            busy = false;
+            Models.start(getFilesDir(), Engine::install);
+            progress.run();
+        });
+        box.addView(update, -2, -2);
+        update.requestFocus();
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 0);
         }
     }
 
-    @Override protected void onResume() { super.onResume(); inFront = true; }
+    @Override protected void onResume() {
+        super.onResume();
+        inFront = true;
+        progress.run();
+    }
 
     @Override protected void onPause() {
         inFront = false;
+        handler.removeCallbacks(progress);
         release();
         busy = false;
         show(HOLD);
@@ -36,7 +71,7 @@ public class TestActivity extends Panel {
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (code != KeyService.MIC_KEY) return super.onKeyDown(code, e);
-        if (e.getRepeatCount() == 0 && !busy) {
+        if (e.getRepeatCount() == 0 && !busy && !Models.running() && Models.ready(getFilesDir())) {
             busy = true;
             release();
             show("Listening…");

@@ -156,7 +156,7 @@ public class ListenActivity extends Panel {
         if (found.size() == 1) { search(said, found.get(0)); return; }
         String[] names = new String[found.size()];
         for (int i = 0; i < names.length; i++) names[i] = found.get(i).name;
-        text.setVisibility(View.GONE);
+        box.setVisibility(View.GONE);
         chooser = new AlertDialog.Builder(this)
                 .setTitle("Search \u201c" + said + "\u201d in")
                 .setItems(names, (dialog, i) -> search(said, found.get(i)))
@@ -166,7 +166,7 @@ public class ListenActivity extends Panel {
 
     private void search(String said, Target target) {
         getPreferences(MODE_PRIVATE).edit().putString(LAST, target.app).apply();
-        text.setVisibility(View.VISIBLE);
+        box.setVisibility(View.VISIBLE);
         text.setText("Searching: " + said);
         try {
             startActivity(target.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -178,7 +178,7 @@ public class ListenActivity extends Panel {
 
     private void closeChooser() {
         if (chooser != null) { chooser.dismiss(); chooser = null; }
-        text.setVisibility(View.VISIBLE);
+        box.setVisibility(View.VISIBLE);
     }
 
     @Override public void onError(int code) {
@@ -186,6 +186,8 @@ public class ListenActivity extends Panel {
         if (code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || code == SpeechRecognizer.ERROR_NO_MATCH
                 || code == SpeechRecognizer.ERROR_CLIENT) {
             message("I didn't hear anything. Hold the button while you speak");
+        } else if (code == SpeechRecognizer.ERROR_NETWORK) {
+            message("Open Tiny Voice to download the speech models");
         } else {
             message("Speech recognition failed (error " + code + ")");
         }

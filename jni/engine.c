@@ -43,6 +43,37 @@ int engine_load(const char *dir, char *err, size_t err_len) {
     return 0;
 }
 
+void engine_unload(void) {
+    if (asr) tinyasr_free(asr);
+    if (lid) tinylid_free(lid);
+    asr = NULL;
+    lid = NULL;
+}
+
+int engine_check(const char *asr_path, const char *vad_path, const char *lid_path, char *err, size_t err_len) {
+    tinyasr_models *a = tinyasr_load_file(asr_path, vad_path, err, err_len);
+    if (!a) return -1;
+    int en = 0, ru = 0;
+    for (uint32_t i = 0; i < tinyasr_lang_count(a); i++) {
+        en |= !strcmp(tinyasr_lang(a, i), "en");
+        ru |= !strcmp(tinyasr_lang(a, i), "ru");
+    }
+    tinyasr_free(a);
+    if (!en || !ru) { snprintf(err, err_len, "the speech model lacks English or Russian"); return -1; }
+    FILE *f = fopen(lid_path, "rb");
+    if (!f) { snprintf(err, err_len, "cannot read the language model"); return -1; }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    rewind(f);
+    unsigned char *p = n > 0 ? malloc(n) : NULL;
+    TinylidModel *l = p && fread(p, 1, n, f) == (size_t)n ? tinylid_load(p, n) : NULL;
+    free(p);
+    fclose(f);
+    if (!l) { snprintf(err, err_len, "the language model does not load"); return -1; }
+    tinylid_free(l);
+    return 0;
+}
+
 /* Appends the "text" values of tinyasr's JSON array, undoing its string escapes. */
 static void append(const char *json, char *out, size_t cap) {
     size_t o = strlen(out);
@@ -95,6 +126,22 @@ JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_load(JNIEnv *env, jclas
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
     int r = engine_load(d, err, sizeof err);
     (*env)->ReleaseStringUTFChars(env, dir, d);
+    return r == 0 ? NULL : bytes(env, err);
+}
+
+JNIEXPORT void JNICALL Java_local_tinyvoice_Engine_unload(JNIEnv *env, jclass c) {
+    engine_unload();
+}
+
+/* null if the files can be used, else the reason */
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_check(JNIEnv *env, jclass c, jstring a, jstring v, jstring l) {
+    char err[256] = "";
+    const char *pa = (*env)->GetStringUTFChars(env, a, NULL), *pv = (*env)->GetStringUTFChars(env, v, NULL),
+               *pl = (*env)->GetStringUTFChars(env, l, NULL);
+    int r = engine_check(pa, pv, pl, err, sizeof err);
+    (*env)->ReleaseStringUTFChars(env, a, pa);
+    (*env)->ReleaseStringUTFChars(env, v, pv);
+    (*env)->ReleaseStringUTFChars(env, l, pl);
     return r == 0 ? NULL : bytes(env, err);
 }
 
