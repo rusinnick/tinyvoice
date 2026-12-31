@@ -9,6 +9,7 @@ Made for the XGIMI H6 4K (Android 9, 32-bit ARM).
 
 - Acts as Android's speech recognition service, so apps' own mic buttons can use it.
 - Answers `android.speech.action.RECOGNIZE_SPEECH` with a small listening panel.
+- Searches an app you pick when you hold the remote's mic button outside an app's voice field.
 - Picks English or Russian for each phrase with TinyLID.
 - Boosts the remote's very quiet microphone before recognizing.
 - Reminds you to hold the remote's mic button, and reports the sound level for apps' mic animations.
@@ -50,21 +51,26 @@ you change it:
 adb shell settings get secure voice_recognition_service
 ```
 
-## Voice Button (optional)
+## Test screen
 
-A second small app in `voicebutton/`: hold the remote's mic button on any screen, speak, and it searches SmartTube. It
-stays out of the way while an app's own mic is listening. It catches the key through an accessibility service.
+Open **Tiny Voice** from the home screen and hold the remote's mic button. It shows the recognized text, the language,
+and the recording and recognition times for the last five phrases.
+
+## Remote mic button (optional)
+
+Hold the remote's mic button on any screen and speak, then pick where to search. The list is every installed app that
+declares Android's search action or opens YouTube links. Declaring it does not guarantee that the app shows results. It stays out of the way while an
+app's own mic is listening. It catches the key through an accessibility service, which sees keys but not screen contents.
 
 ```sh
-voicebutton/build.sh
-adb install -r voicebutton/voicebutton.apk
-adb shell pm grant local.voicebutton android.permission.RECORD_AUDIO
-adb shell settings put secure enabled_accessibility_services local.voicebutton/local.voicebutton.KeyService
+adb shell settings put secure enabled_accessibility_services local.tinyvoice/local.tinyvoice.KeyService
 adb shell settings put secure accessibility_enabled 1
 ```
 
-The fourth command replaces the list of enabled accessibility services. If you use others, add them to it, separated by
+The first command replaces the list of enabled accessibility services. If you use others, add them to it, separated by
 `:`.
+
+If the older separate Voice Button app is installed, remove it first: `adb uninstall local.voicebutton`.
 
 ## Status
 
@@ -73,6 +79,7 @@ The fourth command replaces the list of enabled accessibility services. If you u
 | Lampa's mic button | Works (checked with version 1.2) |
 | SmartTube's mic button | **Gives no text**, cause unknown |
 | Hint, sound level, no trailing period (1.3) | Built, not yet tried on the projector |
+| Remote mic button inside Tiny Voice (1.4) | Built, not yet tried on the projector |
 
 On the projector, a 5 second phrase takes about 1.4 s to recognize.
 

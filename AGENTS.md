@@ -9,12 +9,15 @@ and how to build and install it.
 |---|---|
 | `src/local/tinyvoice/TinyRecognitionService.java` | Recording, end-of-speech detection, callbacks to apps, hint, log |
 | `src/local/tinyvoice/Engine.java` | Unpacks the models, normalizes gain, calls the native code |
+| `src/local/tinyvoice/Panel.java` | Panel UI and recognizer shared by the two activities |
 | `src/local/tinyvoice/RecognizeActivity.java` | Panel for `RECOGNIZE_SPEECH` |
+| `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5) |
+| `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
+| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen |
 | `jni/engine.c` | Language detection, then recognition; JNI entry points |
 | `test/cli.c` | Runs the same engine on raw recordings |
 | `build.sh` | Whole build, no Gradle |
 | `setup-tools.sh` | Downloads pinned build tools into `../tools` |
-| `voicebutton/` | Separate app: remote mic key to SmartTube search, with its own `build.sh` and keystore |
 
 `build/`, `third_party/`, `recordings/`, APKs and keystores are ignored by git.
 
@@ -57,8 +60,8 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
 - Rust must be built for ARM with `+neon`, or the build fails.
 - TinyASR is pinned to a commit in `build.sh`.
-- Sign updates with the existing `debug.keystore` of each app.
-- Voice Button must ignore the mic key while an app's own mic is recording.
+- Sign updates with the existing `debug.keystore`.
+- `KeyService` must ignore the mic key while an app's own mic is recording.
 - Raise `versionCode` in `AndroidManifest.xml` for each installed change.
 
 ## Open problem

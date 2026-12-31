@@ -33,6 +33,9 @@ public class TinyRecognitionService extends RecognitionService {
     static final int RELEASED = RATE * 8 / 10, NO_SOUND = RATE * 8; // for apps that never say "stop"
     static final int HINT = RATE * 7 / 10;                          // silence before we ask for the button
 
+    // Extra results, for the test screen.
+    static final String LANGUAGE = "language", RECORDED_MS = "recorded_ms", DECODE_MS = "decode_ms";
+
     private static final class Session {
         volatile boolean stop, cancelled;
     }
@@ -90,12 +93,16 @@ public class TinyRecognitionService extends RecognitionService {
             long start = SystemClock.elapsedRealtime();
             Engine.prepare(this);
             String[] result = Engine.recognize(pcm, length);
-            note("language " + result[0] + ", " + (SystemClock.elapsedRealtime() - start) + " ms: [" + result[1] + "]");
+            long took = SystemClock.elapsedRealtime() - start;
+            note("language " + result[0] + ", " + took + " ms: [" + result[1] + "]");
             if (session.cancelled) return;
             if (trim(result[1]).isEmpty()) { callback.error(SpeechRecognizer.ERROR_NO_MATCH); return; }
             Bundle bundle = new Bundle();
             bundle.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
                     new ArrayList<>(Collections.singletonList(trim(result[1]))));
+            bundle.putString(LANGUAGE, result[0]);
+            bundle.putLong(RECORDED_MS, length * 1000L / RATE);
+            bundle.putLong(DECODE_MS, took);
             callback.results(bundle);
         } catch (RemoteException e) {
             Log.w(TAG, "the app that asked has gone", e);

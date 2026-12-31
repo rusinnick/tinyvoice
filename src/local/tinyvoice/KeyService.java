@@ -1,4 +1,4 @@
-package local.voicebutton;
+package local.tinyvoice;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
@@ -14,6 +14,7 @@ public class KeyService extends AccessibilityService {
 
     @Override protected boolean onKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != MIC_KEY) return false;
+        if (TestActivity.inFront) return false;     // the test screen handles it itself
         // An app's own mic button is already listening: the press only wakes the remote's mic for it.
         // Opening our panel would take the screen away from that app and cut its recording off.
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
@@ -23,7 +24,7 @@ public class KeyService extends AccessibilityService {
         if (leftToApp) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !held) {
             held = true;
-            startActivity(new Intent(this, ListenActivity.class).setAction(ListenActivity.LISTEN)
+            startActivity(new Intent(this, ListenActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
         } else if (e.getAction() == KeyEvent.ACTION_UP) {
             held = false;
