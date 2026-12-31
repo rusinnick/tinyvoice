@@ -1,15 +1,95 @@
 # Tiny Voice
 
-Offline English and Russian speech recognition for an Android 9 projector (XGIMI H6, 32-bit ARM), built on
-[TinyASR](https://github.com/dkaraush/tinyasr) (Apache 2.0). It provides an Android `RecognitionService` and answers
-`android.speech.action.RECOGNIZE_SPEECH`, so apps' own mic buttons can use it.
+Offline voice input in **English and Russian** for an Android TV projector. Speech is recognized on the device with
+Telegram's [TinyASR](https://github.com/dkaraush/tinyasr); the app has no internet permission.
 
-On this projector the remote's mic sends sound only once its mic button is pressed.
+Made for the XGIMI H6 4K (Android 9, 32-bit ARM).
+
+## What it does
+
+- Acts as Android's speech recognition service, so apps' own mic buttons can use it.
+- Answers `android.speech.action.RECOGNIZE_SPEECH` with a small listening panel.
+- Picks English or Russian for each phrase with TinyLID.
+- Boosts the remote's very quiet microphone before recognizing.
+- Reminds you to hold the remote's mic button, and reports the sound level for apps' mic animations.
+
+## How to use
+
+1. Press the mic button inside an app.
+2. **Hold the mic button on the remote** and speak.
+3. Release it. The text appears in the app.
+
+The remote's microphone sends sound only while its button has been pressed, so the on-screen button alone is not enough.
 
 ## Build
 
-`./build.sh` builds `tinyvoice.apk` without Gradle. It clones TinyASR and its models into `third_party/` and expects
-these in `../tools`: `jdk`, `build-tools`, `platform` (`android.jar`), the Android NDK under `x_ndk`, and `rustup` +
-`cargo` with the `armv7-linux-androideabi` target.
+On Linux x86_64 with `git`, `curl`, `unzip`, `zip` and `gcc`:
 
-It creates `debug.keystore` on the first build. Keep it: updates must be signed with the same key.
+```sh
+./setup-tools.sh   # once: JDK 17, Android build tools 34, platform 28, NDK r27d, Rust 1.101, into ../tools
+./build.sh         # tinyvoice.apk
+```
+
+No Gradle. The first build clones TinyASR and its models, at a pinned commit, into `third_party/`, and creates
+`debug.keystore`. **Keep it:** Android accepts an update only if it is signed with the same key.
+
+## Install
+
+Needs `adb` connected to the projector.
+
+```sh
+adb install -r tinyvoice.apk
+adb shell pm grant local.tinyvoice android.permission.RECORD_AUDIO
+adb shell settings put secure voice_recognition_service local.tinyvoice/local.tinyvoice.TinyRecognitionService
+```
+
+The last command makes Tiny Voice the system's speech service, replacing the current one. To see which one that is before
+you change it:
+
+```sh
+adb shell settings get secure voice_recognition_service
+```
+
+## Voice Button (optional)
+
+A second small app in `voicebutton/`: hold the remote's mic button on any screen, speak, and it searches SmartTube. It
+stays out of the way while an app's own mic is listening. It catches the key through an accessibility service.
+
+```sh
+voicebutton/build.sh
+adb install -r voicebutton/voicebutton.apk
+adb shell pm grant local.voicebutton android.permission.RECORD_AUDIO
+adb shell settings put secure enabled_accessibility_services local.voicebutton/local.voicebutton.KeyService
+adb shell settings put secure accessibility_enabled 1
+```
+
+The fourth command replaces the list of enabled accessibility services. If you use others, add them to it, separated by
+`:`.
+
+## Status
+
+| What | State |
+|---|---|
+| Lampa's mic button | Works (checked with version 1.2) |
+| SmartTube's mic button | **Gives no text**, cause unknown |
+| Hint, sound level, no trailing period (1.3) | Built, not yet tried on the projector |
+
+On the projector, a 5 second phrase takes about 1.4 s to recognize.
+
+### Language detection
+
+Tested on a PC with 60 English and 60 Russian read sentences from [FLEURS](https://huggingface.co/datasets/google/fleurs):
+
+| Clip length | English correct | Russian correct |
+|---|---|---|
+| 1 s | 52 / 60 | 48 / 60 |
+| 2 s | 60 / 60 | 52 / 60 |
+| 3 s and full | all | all |
+
+Most misses are clips in which no speech was found. This was clean speech, not the projector's remote, and mixed
+Russian and English was not tested.
+
+## Credits
+
+[TinyASR and TinyLID](https://github.com/dkaraush/tinyasr) (Apache 2.0),
+[model weights](https://huggingface.co/TelegramMessenger/TinyASR), and Silero VAD, which ships with them.

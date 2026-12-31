@@ -1,0 +1,73 @@
+# Notes for coding agents
+
+Tiny Voice is an offline English/Russian `RecognitionService` for an XGIMI H6 projector. See `README.md` for what it does
+and how to build and install it.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `src/local/tinyvoice/TinyRecognitionService.java` | Recording, end-of-speech detection, callbacks to apps, hint, log |
+| `src/local/tinyvoice/Engine.java` | Unpacks the models, normalizes gain, calls the native code |
+| `src/local/tinyvoice/RecognizeActivity.java` | Panel for `RECOGNIZE_SPEECH` |
+| `jni/engine.c` | Language detection, then recognition; JNI entry points |
+| `test/cli.c` | Runs the same engine on raw recordings |
+| `build.sh` | Whole build, no Gradle |
+| `setup-tools.sh` | Downloads pinned build tools into `../tools` |
+| `voicebutton/` | Separate app: remote mic key to SmartTube search, with its own `build.sh` and keystore |
+
+`build/`, `third_party/`, `recordings/`, APKs and keystores are ignored by git.
+
+## Testing on a PC
+
+Test there first. After `./build.sh` has run once (it fetches TinyASR), from the repository root:
+
+```sh
+export RUSTUP_HOME=$PWD/../tools/rustup CARGO_HOME=$PWD/../tools/cargo
+../tools/cargo/bin/cargo build --release --features c-api \
+    --manifest-path third_party/tinyasr/Cargo.toml --target-dir "$PWD/build/host"
+mkdir -p build/models
+for f in third_party/tinyasr/models/*.gz; do gunzip -c "$f" > "build/models/$(basename "$f" .gz)"; done
+gcc -O2 -Ithird_party/tinyasr/include -Ijni test/cli.c jni/engine.c \
+    build/host/release/libtinyasr.a -lm -ldl -lpthread -o build/cli
+build/cli build/models 0 recording.pcm    # 16 kHz mono s16; 0 = same gain rule as the app
+```
+
+There is no emulator setup: Android behaviour (toast, callbacks, mic) can only be checked on the device.
+
+## The projector
+
+- Do not install on it or switch its screen without asking; someone may be watching.
+- `logcat` does not work (no system logger). The service writes its own files instead:
+
+  ```sh
+  adb shell cat /sdcard/Android/data/local.tinyvoice/files/log.txt
+  adb pull /sdcard/Android/data/local.tinyvoice/files/last.wav
+  ```
+
+- `last.wav` holds only the latest recording. Pull it before anyone uses voice again.
+- `log.txt` and `last.wav` contain what people said. Do not commit or share them.
+
+## Behaviour that must not regress
+
+- **The remote sends exact silence** (|sample| <= 1) until its mic button is pressed. End-of-speech detection and the
+  hint rely on this.
+- **Call `beginningOfSpeech()` only after recording.** Lampa gives up 4 s after it unless it gets partial results.
+- **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
+- **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
+- Rust must be built for ARM with `+neon`, or the build fails.
+- TinyASR is pinned to a commit in `build.sh`.
+- Sign updates with the existing `debug.keystore` of each app.
+- Voice Button must ignore the mic key while an app's own mic is recording.
+- Raise `versionCode` in `AndroidManifest.xml` for each installed change.
+
+## Open problem
+
+SmartTube's own mic button returns no text. It does reach the service: one attempt was cancelled by SmartTube and two
+produced empty text. No audio from those attempts survives. Start by capturing `last.wav` and `log.txt` right after one
+SmartTube attempt.
+
+## Measured and rejected
+
+TinyLID's padded "exact" mode (`tinylid_predict` with `exact=1`) was no more accurate than `tinylid_detect` on 1-3 s
+English and Russian clips, and about 0.25 s slower on a PC.
