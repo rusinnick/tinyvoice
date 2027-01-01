@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Just enough JSON to read models.json. Plain Java, so that it also runs on a PC. */
+/** A small JSON reader for Hugging Face responses. Plain Java, so that it also runs on a PC. */
 final class Json {
     private final String text;
     private int at;
@@ -126,6 +126,6 @@ final class Json {
     }
 
     private IOException fail() {
-        return new IOException("models.json is not valid at " + at);
+        return new IOException("JSON is not valid at " + at);
     }
 }

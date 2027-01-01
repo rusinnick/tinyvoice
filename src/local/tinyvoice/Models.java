@@ -19,9 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -47,10 +45,12 @@ final class Models {
     static final class Speech {
         final String file;
         final List<String> codes;
+        final int version;
 
-        Speech(String file, List<String> codes) {
+        Speech(String file, List<String> codes, int version) {
             this.file = file;
             this.codes = codes;
+            this.version = version;
         }
 
         /** "English, Russian, Ukrainian": one name per base language. */
@@ -61,6 +61,25 @@ final class Models {
                 if (!names.contains(name)) names.add(name);
             }
             return String.join(", ", names);
+        }
+    }
+
+    /** One selectable language, which may share its downloaded file with other languages. */
+    static final class Language {
+        final String code;
+        final String file;
+        final int version;
+
+        Language(String code, String file, int version) {
+            this.code = code;
+            this.file = file;
+            this.version = version;
+        }
+
+        String name() {
+            String name = language(code);
+            int separator = Math.max(code.indexOf('-'), code.indexOf('_'));
+            return separator < 0 ? name : name + " (" + code.substring(separator + 1) + ")";
         }
     }
 
@@ -76,7 +95,7 @@ final class Models {
         }
     }
 
-    private static final class Remote {
+    static final class Remote {
         String name, sha256;
         long size;                                      // of the .gz
     }
@@ -129,7 +148,7 @@ final class Models {
         if (!found) throw new IOException(speech + " needs a newer version of Tiny Voice");
 
         Map<String, Remote> remote = list(text(API + "/tree/" + revision + "/models"));
-        writeShas(new File(dir, REMOTE), remote);
+        writeRemote(new File(dir, REMOTE), remote);
         File record = new File(dir, INSTALLED);
         Map<String, String> installed = installed(record);
         List<String> wanted = new ArrayList<>(Arrays.asList(VAD, LID, speech));
@@ -190,9 +209,17 @@ final class Models {
     }
 
     private static String revision() throws IOException {
-        Matcher sha = Pattern.compile("\"sha\":\"([0-9a-f]{40})\"").matcher(text(API));
-        if (!sha.find()) throw new IOException("unexpected answer from Hugging Face");
-        return sha.group(1);
+        return revision(text(API));
+    }
+
+    static String revision(String json) throws IOException {
+        Object value = Json.parse(json);
+        if (!(value instanceof Map)) throw new IOException("unexpected answer from Hugging Face");
+        Object sha = ((Map<?, ?>) value).get("sha");
+        if (!(sha instanceof String) || !((String) sha).matches("[0-9a-f]{40}")) {
+            throw new IOException("unexpected answer from Hugging Face");
+        }
+        return (String) sha;
     }
 
     /**
@@ -206,7 +233,7 @@ final class Models {
                 String manifest = text("https://huggingface.co/" + REPO + "/resolve/" + revision + "/" + MANIFEST);
                 speeches(entries(manifest), library);
                 Files.write(new File(dir, MANIFEST).toPath(), manifest.getBytes(StandardCharsets.UTF_8));
-                writeShas(new File(dir, REMOTE), list(text(API + "/tree/" + revision + "/models")));
+                writeRemote(new File(dir, REMOTE), list(text(API + "/tree/" + revision + "/models")));
                 done.accept(null);
             } catch (Throwable e) {
                 done.accept(e.getMessage() == null ? e.toString() : e.getMessage());
@@ -214,11 +241,41 @@ final class Models {
         }).start();
     }
 
-    /** The speech models that are enabled and downloaded, in the manifest's order. None without the helpers. */
+    /** One row per language in the offered speech models. */
+    static List<Language> languages(List<Speech> speeches) {
+        List<Language> found = new ArrayList<>();
+        for (Speech speech : speeches) {
+            for (String code : speech.codes) found.add(new Language(code, speech.file, speech.version));
+        }
+        return found;
+    }
+
+    /** Expands previously enabled model files into their languages when migrating saved preferences. */
+    static List<String> languagesForFiles(File dir, List<String> files, int library) {
+        List<String> found = new ArrayList<>();
+        for (Speech speech : cached(dir, library)) {
+            if (files.contains(speech.file)) {
+                for (String code : speech.codes) if (!found.contains(code)) found.add(code);
+            }
+        }
+        return found;
+    }
+
+    /** The enabled languages whose speech models are downloaded and usable. */
     static List<Speech> usable(File dir, List<String> enabled, int library) {
         List<Speech> found = new ArrayList<>();
         for (Speech s : cached(dir, library)) {
-            if (enabled.contains(s.file) && ready(dir, s.file)) found.add(s);
+            if (!ready(dir, s.file)) continue;
+            List<String> codes = new ArrayList<>();
+            for (String code : s.codes) {
+                for (String selected : enabled) {
+                    if (codeKey(code).equals(codeKey(selected))) {
+                        codes.add(code);
+                        break;
+                    }
+                }
+            }
+            if (!codes.isEmpty()) found.add(new Speech(s.file, codes, s.version));
         }
         return found;
     }
@@ -234,6 +291,45 @@ final class Models {
             // without the record, the file is shown as up to date
         }
         return "up to date";
+    }
+
+    /** Removes a disabled speech model and its installed checksum, leaving the shared helper models intact. */
+    static void removeSpeech(File dir, String speech) throws IOException {
+        if (VAD.equals(speech) || LID.equals(speech)) throw new IOException("cannot remove a helper model");
+        Files.deleteIfExists(new File(dir, speech).toPath());
+        File record = new File(dir, INSTALLED);
+        Map<String, String> installed = installed(record);
+        if (installed.remove(speech) != null) {
+            StringBuilder now = new StringBuilder();
+            for (Map.Entry<String, String> e : installed.entrySet()) {
+                now.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+            }
+            Files.write(record.toPath(), now.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** The compressed download size from Hugging Face's last listing, or zero if it is not known. */
+    static long remoteSize(File dir, String name) {
+        try {
+            String cached = new String(Files.readAllBytes(new File(dir, REMOTE).toPath()), StandardCharsets.UTF_8);
+            return remoteSize(cached, name);
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    static long remoteSize(String cached, String name) {
+        for (String line : cached.split("\\n")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length < 3 || !parts[0].equals(name)) continue;
+            try {
+                long size = Long.parseLong(parts[2]);
+                return size > 0 ? size : 0;
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+        return 0;
     }
 
     /**
@@ -257,9 +353,11 @@ final class Models {
         return code.split("[-_]", 2)[0];
     }
 
-    private static void writeShas(File file, Map<String, Remote> remote) throws IOException {
+    private static void writeRemote(File file, Map<String, Remote> remote) throws IOException {
         StringBuilder text = new StringBuilder();
-        for (Remote r : remote.values()) text.append(r.name).append(' ').append(r.sha256).append('\n');
+        for (Remote r : remote.values()) {
+            text.append(r.name).append(' ').append(r.sha256).append(' ').append(r.size).append('\n');
+        }
         Files.write(file.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
     }
 
@@ -297,7 +395,7 @@ final class Models {
         for (Entry e : entries) {
             if (e.version > library) continue;
             for (String code : e.codes) {
-                String key = code.toLowerCase(Locale.ROOT).replace('_', '-');
+                String key = codeKey(code);
                 Entry old = best.get(key);
                 if (old == null || e.version > old.version) best.put(key, e);
             }
@@ -305,10 +403,15 @@ final class Models {
         return best;
     }
 
+    private static String codeKey(String code) {
+        return code.toLowerCase(Locale.ROOT).replace('_', '-');
+    }
+
     /** The speech model files the library can use, each with the codes that resolve to it. */
     private static List<Speech> speeches(List<Entry> entries, int library) {
         Map<String, Entry> best = resolve(entries, library);
         Map<String, List<String>> codes = new LinkedHashMap<>();
+        Map<String, Integer> versions = new LinkedHashMap<>();
         for (Entry e : entries) {
             if (e.helper()) continue;
             for (String code : e.codes) {
@@ -316,10 +419,14 @@ final class Models {
                 List<String> list = codes.get(e.file);
                 if (list == null) codes.put(e.file, list = new ArrayList<>());
                 list.add(code);
+                Integer version = versions.get(e.file);
+                if (version == null || e.version > version) versions.put(e.file, e.version);
             }
         }
         List<Speech> found = new ArrayList<>();
-        for (Map.Entry<String, List<String>> e : codes.entrySet()) found.add(new Speech(e.getKey(), e.getValue()));
+        for (Map.Entry<String, List<String>> e : codes.entrySet()) {
+            found.add(new Speech(e.getKey(), e.getValue(), versions.get(e.getKey())));
+        }
         return found;
     }
 
@@ -329,22 +436,39 @@ final class Models {
         if (!record.exists()) return found;
         for (String line : new String(Files.readAllBytes(record.toPath()), StandardCharsets.UTF_8).split("\n")) {
             String[] parts = line.trim().split(" ");
-            if (parts.length == 2) found.put(parts[0], parts[1]);
+            if (parts.length >= 2) found.put(parts[0], parts[1]);
         }
         return found;
     }
 
     /** Every model file in Hugging Face's listing, with the checksum and size it gives for each. */
-    private static Map<String, Remote> list(String json) throws IOException {
+    static Map<String, Remote> list(String json) throws IOException {
         Map<String, Remote> found = new LinkedHashMap<>();
-        for (String entry : json.split("\\{\"type\":")) {
-            Matcher path = Pattern.compile("\"path\":\"models/([^\"]+)\\.gz\"").matcher(entry);
-            Matcher lfs = Pattern.compile("\"lfs\":\\{\"oid\":\"([0-9a-f]{64})\",\"size\":(\\d+)").matcher(entry);
-            if (!path.find() || !lfs.find()) continue;
+        Object value = Json.parse(json);
+        if (!(value instanceof List)) throw new IOException("unexpected listing from Hugging Face");
+        for (Object item : (List<?>) value) {
+            if (!(item instanceof Map)) throw new IOException("unexpected listing from Hugging Face");
+            Map<?, ?> entry = (Map<?, ?>) item;
+            Object path = entry.get("path");
+            if (!("file".equals(entry.get("type")) && path instanceof String)) continue;
+            String remotePath = (String) path;
+            if (!remotePath.startsWith("models/") || !remotePath.endsWith(".gz")) continue;
+            String name = remotePath.substring("models/".length(), remotePath.length() - ".gz".length());
+            if (!name.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+                throw new IOException("unexpected model path from Hugging Face");
+            }
+            Object lfsValue = entry.get("lfs");
+            if (!(lfsValue instanceof Map)) throw new IOException("unexpected listing from Hugging Face");
+            Map<?, ?> lfs = (Map<?, ?>) lfsValue;
+            Object oid = lfs.get("oid"), size = lfs.get("size");
+            if (!(oid instanceof String) || !((String) oid).matches("[0-9a-f]{64}") || !(size instanceof Number)
+                    || ((Number) size).longValue() <= 0) {
+                throw new IOException("unexpected listing from Hugging Face");
+            }
             Remote r = new Remote();
-            r.name = path.group(1);
-            r.sha256 = lfs.group(1);
-            r.size = Long.parseLong(lfs.group(2));
+            r.name = name;
+            r.sha256 = (String) oid;
+            r.size = ((Number) size).longValue();
             found.put(r.name, r);
         }
         if (found.isEmpty()) throw new IOException("unexpected listing from Hugging Face");

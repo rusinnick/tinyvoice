@@ -10,8 +10,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * TinyASR through jni/engine.c. Several speech models can be enabled: the language is picked among all their languages,
- * and the model that has it is loaded. Models holds the downloading.
+ * TinyASR through jni/engine.c. Enabled languages are detected, then the model file for the selected language is loaded.
+ * Models holds the downloading.
  */
 final class Engine {
     static { System.loadLibrary("tinyvoice"); }
@@ -33,16 +33,24 @@ final class Engine {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** The speech model files the user enabled, in the order they were enabled. */
-    static List<String> enabled(Context context) {
-        List<String> files = new ArrayList<>();
-        for (String file : prefs(context).getString(ENABLED, Models.DEFAULT).split(",")) {
-            if (!file.isEmpty()) files.add(file);
+    /** The languages the user enabled, in the order they were enabled. */
+    static synchronized List<String> enabled(Context context) {
+        List<String> selected = new ArrayList<>();
+        List<String> oldFiles = new ArrayList<>();
+        for (String value : prefs(context).getString(ENABLED, Models.DEFAULT).split(",")) {
+            if (value.isEmpty()) continue;
+            if (value.endsWith(".tzf")) oldFiles.add(value);
+            else if (!selected.contains(value)) selected.add(value);
         }
-        return files;
+        if (!oldFiles.isEmpty()) {
+            List<String> migrated = Models.languagesForFiles(context.getFilesDir(), oldFiles, version());
+            for (String code : migrated) if (!selected.contains(code)) selected.add(code);
+            if (!migrated.isEmpty()) prefs(context).edit().putString(ENABLED, String.join(",", selected)).commit();
+        }
+        return selected;
     }
 
-    /** The enabled speech models that are downloaded: what recognition can use. */
+    /** The enabled languages whose model files are downloaded: what recognition can use. */
     static List<Models.Speech> usable(Context context) {
         return Models.usable(context.getFilesDir(), enabled(context), version());
     }
@@ -51,11 +59,16 @@ final class Engine {
         return !usable(context).isEmpty();
     }
 
-    static synchronized void setEnabled(Context context, String file, boolean on) {
-        List<String> files = enabled(context);
-        if (on && !files.contains(file)) files.add(file);
-        if (!on) files.remove(file);
-        prefs(context).edit().putString(ENABLED, String.join(",", files)).commit();
+    static synchronized void setLanguage(Context context, String language, boolean on) {
+        List<String> languages = enabled(context);
+        if (on && !languages.contains(language)) languages.add(language);
+        if (!on) languages.remove(language);
+        prefs(context).edit().putString(ENABLED, String.join(",", languages)).commit();
+    }
+
+    static synchronized void disable(Context context, String language) {
+        unload();
+        setLanguage(context, language, false);
     }
 
     /** Loads the first usable model, so that the first recognition is not slow. */
@@ -67,22 +80,23 @@ final class Engine {
     }
 
     /**
-     * Tries a downloaded model file and, if it works, has it replace the ones in use and enables it. Called from Models,
-     * after the files are downloaded.
+     * Tries a downloaded model file and, if it works, replaces it and enables the requested languages.
+     * Called from Models after the files are downloaded.
      */
-    static synchronized void install(Context context, String speech, File asr, File vad, File lid, Runnable rename)
-            throws IOException {
+    static synchronized void install(Context context, String speech, File asr, File vad, File lid, Runnable rename,
+            List<String> enableLanguages) throws IOException {
         unload();               // first: the projector has little memory for two sets
         byte[] error = check(asr.getPath(), vad.getPath(), lid.getPath());
         if (error != null) {
             throw new IOException("the new models do not work: " + new String(error, StandardCharsets.UTF_8));
         }
         rename.run();
-        setEnabled(context, speech, true);
+        for (String language : enableLanguages) setLanguage(context, language, true);
     }
 
-    static Models.Installer installer(Context context) {
-        return (speech, asr, vad, lid, rename) -> install(context, speech, asr, vad, lid, rename);
+    static Models.Installer installer(Context context, List<String> enableLanguages) {
+        List<String> selected = new ArrayList<>(enableLanguages);
+        return (speech, asr, vad, lid, rename) -> install(context, speech, asr, vad, lid, rename, selected);
     }
 
     /**

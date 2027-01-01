@@ -26,6 +26,7 @@ import java.util.Set;
 /** The remote's mic button, pressed outside a voice field: listens while it is held, then searches the app you pick. */
 public class ListenActivity extends Panel {
     private static final String LAST = "last_target";
+    static final String SEARCH = "search";
     static final long GIVE_UP_MS = 120000, MESSAGE_MS = 3500;
     static ListenActivity current;
 
@@ -43,12 +44,18 @@ public class ListenActivity extends Panel {
         start();
     }
 
-    @Override protected void onNewIntent(Intent intent) { start(); }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        start();
+    }
 
     private void start() {
         if (state != State.IDLE) return;    // still working on the last phrase; Back cancels it
         handler.removeCallbacksAndMessages(null);
         closeChooser();
+        String query = getIntent().getStringExtra(SEARCH);
+        if (query != null) { choose(query); return; }
         state = State.LISTENING;
         text.setText("Listening…");
         listen();

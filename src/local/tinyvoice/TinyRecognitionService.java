@@ -14,9 +14,7 @@ import android.speech.RecognitionService;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
 import android.widget.Toast;
-import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,6 +38,21 @@ public class TinyRecognitionService extends RecognitionService {
 
     // Extra results, for the test screen.
     static final String LANGUAGE = "language", RECORDED_MS = "recorded_ms", DECODE_MS = "decode_ms";
+    static final String TEST_RECORDING = "test_recording";
+    private static volatile short[] lastTestRecording;
+
+    static short[] testRecording() {
+        short[] recording = lastTestRecording;
+        return recording == null ? new short[0] : recording.clone();
+    }
+
+    static boolean hasTestRecording() {
+        return lastTestRecording != null;
+    }
+
+    static void clearTestRecording() {
+        lastTestRecording = null;
+    }
 
     private static final class Session {
         volatile boolean stop, cancelled;
@@ -51,6 +64,11 @@ public class TinyRecognitionService extends RecognitionService {
 
     @Override public void onCreate() {
         super.onCreate();
+        File external = getExternalFilesDir(null);
+        if (external != null) {
+            File oldRecording = new File(external, "last.wav");
+            if (oldRecording.exists() && !oldRecording.delete()) Log.w(TAG, "cannot delete old recording");
+        }
         if (!Engine.ready(this)) return;
         new Thread(() -> {
             try { Engine.prepare(this); } catch (Throwable e) { Log.e(TAG, "cannot load the models", e); }
@@ -60,10 +78,12 @@ public class TinyRecognitionService extends RecognitionService {
     @Override protected void onStartListening(Intent intent, Callback callback) {
         cancel();
         Session session = current = new Session();
-        note(START + getPackageManager().getNameForUid(callback.getCallingUid()));
         boolean ours = callback.getCallingUid() == Process.myUid();    // our panel shows the hint itself
+        boolean keepForTestScreen = ours && intent.getBooleanExtra(TEST_RECORDING, false);
+        if (keepForTestScreen) clearTestRecording();
+        note(START + getPackageManager().getNameForUid(callback.getCallingUid()));
         if (!Engine.ready(this)) { noModels(callback, ours); return; }
-        new Thread(() -> listen(session, callback, ours)).start();
+        new Thread(() -> listen(session, callback, ours, keepForTestScreen)).start();
     }
 
     @Override protected void onStopListening(Callback callback) {
@@ -93,12 +113,14 @@ public class TinyRecognitionService extends RecognitionService {
         current = null;
     }
 
-    private void listen(Session session, Callback callback, boolean ours) {
+    private void listen(Session session, Callback callback, boolean ours, boolean keepForTestScreen) {
         try {
             short[] pcm = new short[MAX];
             int length = record(session, callback, pcm, ours);
             if (length < 0) { note("cannot use the mic"); callback.error(SpeechRecognizer.ERROR_AUDIO); return; }
-            save(pcm, length);
+            if (keepForTestScreen && !session.cancelled) {
+                lastTestRecording = java.util.Arrays.copyOf(pcm, length);
+            }
             note("recorded " + length * 1000L / RATE + " ms" + (session.cancelled ? ", cancelled" : ""));
             if (session.cancelled) return;
             // Only now: some apps (Lampa) give up 4 s after this unless they get partial results.
@@ -212,30 +234,4 @@ public class TinyRecognitionService extends RecognitionService {
         if (from > 0) Files.write(file.toPath(), lines.subList(from, lines.size()));
     }
 
-    /** Keeps the latest recording only, so that you can listen to what the mic heard. */
-    private void save(short[] pcm, int length) {
-        File file = new File(getExternalFilesDir(null), "last.wav");
-        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(file))) {
-            out.writeBytes("RIFF");
-            out.writeInt(Integer.reverseBytes(36 + length * 2));
-            out.writeBytes("WAVEfmt ");
-            out.writeInt(Integer.reverseBytes(16));
-            out.writeShort(Short.reverseBytes((short) 1));      // PCM
-            out.writeShort(Short.reverseBytes((short) 1));      // mono
-            out.writeInt(Integer.reverseBytes(RATE));
-            out.writeInt(Integer.reverseBytes(RATE * 2));
-            out.writeShort(Short.reverseBytes((short) 2));
-            out.writeShort(Short.reverseBytes((short) 16));
-            out.writeBytes("data");
-            out.writeInt(Integer.reverseBytes(length * 2));
-            byte[] data = new byte[length * 2];
-            for (int i = 0; i < length; i++) {
-                data[2 * i] = (byte) pcm[i];
-                data[2 * i + 1] = (byte) (pcm[i] >> 8);
-            }
-            out.write(data);
-        } catch (IOException e) {
-            Log.w(TAG, "cannot save the recording", e);
-        }
-    }
 }

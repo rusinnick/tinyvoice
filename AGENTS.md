@@ -13,9 +13,9 @@ and how to install it, and `DEVELOPMENT.md` for building and releasing.
 | `src/local/tinyvoice/RecognizeActivity.java` | Full-screen UI for `RECOGNIZE_SPEECH` |
 | `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5 unless changed on the test screen) |
 | `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
-| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen; list of speech models with ticks, Get and Update |
+| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen; manage speech model downloads and enablement |
 | `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; reads the model list; no Android imports |
-| `src/local/tinyvoice/Json.java` | Minimal JSON reader for `models.json`; no Android imports |
+| `src/local/tinyvoice/Json.java` | Minimal JSON reader for model metadata and Hugging Face API responses; no Android imports |
 | `jni/engine.c` | Language detection, then recognition; JNI entry points |
 | `test/cli.c` | Runs the same engine on raw recordings |
 | `build.sh` | Whole build, no Gradle |
@@ -44,15 +44,14 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 ## The projector
 
 - Do not install on it or switch its screen without asking; someone may be watching.
-- `logcat` does not work (no system logger). The service writes its own files instead:
+- `logcat` does not work (no system logger). The service writes its own log file:
 
   ```sh
   adb shell cat /sdcard/Android/data/local.tinyvoice/files/log.txt
-  adb pull /sdcard/Android/data/local.tinyvoice/files/last.wav
   ```
 
-- `last.wav` holds only the latest recording. Pull it before anyone uses voice again.
-- `log.txt` and `last.wav` contain what people said. Do not commit or share them.
+- Audio recordings are never written to storage; the test screen keeps its latest recording in memory for playback only.
+- `log.txt` contains recognized text. Do not commit or share it.
 
 ## Behaviour that must not regress
 
@@ -66,19 +65,20 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 - **Call `beginningOfSpeech()` only after recording.** Lampa gives up 4 s after it unless it gets partial results.
 - **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
-- **Several speech models can be enabled** (the ticks on the test screen, saved as `Engine.enabled`). Recognition picks
-  the language among the languages of all enabled, downloaded models (`Engine.recognize`: `names` → `detect` → `locate`),
-  then loads the model that has it. A switch reloads that model, which takes a few seconds on the projector. The helpers
-  (`silero_vad.onnx`, `tinylid.bin`) are always needed.
-- **Which languages tinylid picks from:** one name per base language (`uz-Latn` and `uz-Cyrl` are `uz`), because it cannot
-  hear spelling. Ukrainian is a candidate when `en-ru-uk.tzf` is enabled. In our test clip, Russian speech was then taken
+- **Languages are enabled individually** (tap rows on the test screen; green means active, saved as `Engine.enabled`).
+  Enabling a language downloads its model if needed. Multiple languages can share one speech file; disabling a language
+  removes that file only when no other enabled language uses it. Recognition picks among enabled, downloaded language codes
+  (`Engine.recognize`: `names` → `detect` → `locate`), then loads the model for the picked language. A switch reloads that model,
+  which takes a few seconds on the projector. The helpers (`silero_vad.onnx`, `tinylid.bin`) are always needed.
+- **Which languages tinylid picks from:** one name per enabled base language (`uz-Latn` and `uz-Cyrl` are `uz`), because it
+  cannot hear spelling. Ukrainian is a candidate only when it is enabled. In our test clip, Russian speech was then taken
   for Ukrainian; this was accepted.
 - **The list is checked when the test screen opens** (`Models.checkList`, downloads nothing). Rows show `update available`
   when the checksum on Hugging Face differs from `installed.txt`.
 - **A model is enabled only after it passes `engine_check`**, and only then is it saved.
 - Rust must be built for ARM with `+neon`, or the build fails.
-- TinyASR is pinned to a commit in `build.sh`, the models are whatever Hugging Face has when the user presses the button, so PC tests may use newer ones than a device.
-- The internet permission is for the model download only, and only from the button. Never send audio or text anywhere.
+- TinyASR is pinned to a commit in `build.sh`; the models are whatever Hugging Face has when the user enables a language or requests an update, so PC tests may use newer ones than a device.
+- The internet checks model metadata when the test screen opens; speech files download only after the user enables a language or requests an update. Never send audio or text anywhere.
 - Sign updates with the existing `signing.keystore`.
 - `KeyService` must ignore the mic key while an app's own mic is recording.
 - Raise `versionCode` in `AndroidManifest.xml` for each installed change.
@@ -86,8 +86,7 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 ## Open problem
 
 SmartTube's own mic button returns no text. It does reach the service: one attempt was cancelled by SmartTube and two
-produced empty text. No audio from those attempts survives. Start by capturing `last.wav` and `log.txt` right after one
-SmartTube attempt.
+produced empty text. Audio is not saved; capture `log.txt` right after another SmartTube attempt to see the service outcome.
 
 ## Measured and rejected
 
