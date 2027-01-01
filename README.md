@@ -95,9 +95,10 @@ phrase took about 1.4 s to recognize there.
 
 ## Speech models
 
-The models come from [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR): about 39 MB to download, 45 MB on
-the TV. **Update speech models** fetches whatever has changed. An update is used only if the app can load it, but there is
-no way to go back to an older version.
+The models come from [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR). Each model covers a set of languages
+and is about 30 to 40 MB. Tick as many as you need: the list is checked for updates each time Tiny Voice's screen opens, and
+a model with an update shows **Update**. An update is used only if the app can load it, but there is no way to go back to
+an older version.
 
 ## Removing it
 
