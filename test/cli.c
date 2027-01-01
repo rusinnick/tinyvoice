@@ -1,4 +1,4 @@
-/* cli <models-dir> <gain|0=auto> file.pcm... : runs the app's engine on raw 16 kHz mono s16 recordings. */
+/* cli <models-dir> <speech-file> <listen-for|-> <gain|0=auto> file.pcm... : runs the app's engine on raw 16 kHz mono s16 recordings. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,16 +11,16 @@ static int by_value(const void *a, const void *b) { float x = *(const float *)a,
 int main(int argc, char **argv) {
     char err[256] = "", lang[32], text[4096];
     double t = now();
-    if (argc < 4 || engine_load(argv[1], err, sizeof err)) { fprintf(stderr, "load failed: %s\n", err); return 1; }
+    if (argc < 6 || engine_load(argv[1], argv[2], !strcmp(argv[3], "-") ? "" : argv[3], err, sizeof err)) { fprintf(stderr, "load failed: %s\n", err); return 1; }
     printf("loaded in %.2f s\n", now() - t);
-    for (int i = 3; i < argc; i++) {
+    for (int i = 5; i < argc; i++) {
         FILE *f = fopen(argv[i], "rb");
         if (!f) continue;
         static short s[16000 * 60];
         static float x[16000 * 60], m[16000 * 60];
         size_t n = fread(s, 2, 16000 * 60, f);
         fclose(f);
-        float gain = atof(argv[2]);
+        float gain = atof(argv[4]);
         if (gain == 0) {        /* like the app, drop the first and last 0.1 s of sound */
             size_t from = 0;
             while (from < n && abs(s[from]) <= 1) from++;

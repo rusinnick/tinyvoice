@@ -2,7 +2,7 @@
 
 [![build](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml/badge.svg)](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml)
 
-Talk to your TV in **English or Russian**. Tiny Voice adds voice input and voice search to Android TVs and projectors,
+Talk to your TV in **English, Russian and many other languages**. Tiny Voice adds voice input and voice search to Android TVs and projectors,
 including ones without Google services. Your speech is recognized on the device itself and is never sent anywhere.
 
 ## Quick start
@@ -10,7 +10,8 @@ including ones without Google services. Your speech is recognized on the device 
 1. **Download** `tinyvoice-<version>.apk` from the [latest release](https://github.com/rusinnick/tinyvoice/releases/latest).
 2. **Install it** from a [flash drive](#install-from-a-flash-drive) or [with `adb`](#install-with-adb).
 3. **Open Tiny Voice** and allow it to use the microphone.
-4. **Press "Download speech models"** (39 MB). You need the internet for this once.
+4. **Press "Download speech model"** (about 39 MB for English and Russian). You need the internet for this once.
+   Other languages: open **Speech model** on Tiny Voice's screen and choose a set of languages.
 5. **Hold the remote's mic button and speak.** The screen shows what it heard.
 
 ### Install from a flash drive

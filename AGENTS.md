@@ -13,8 +13,10 @@ and how to install it, and `DEVELOPMENT.md` for building and releasing.
 | `src/local/tinyvoice/RecognizeActivity.java` | Full-screen UI for `RECOGNIZE_SPEECH` |
 | `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5 unless changed on the test screen) |
 | `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
-| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen |
-| `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; no Android imports |
+| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen, button to the speech model screen |
+| `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; reads the model list; no Android imports |
+| `src/local/tinyvoice/Json.java` | Minimal JSON reader for `models.json`; no Android imports |
+| `src/local/tinyvoice/ModelsActivity.java` | "Speech model" screen: lists every speech model, downloads the one chosen |
 | `jni/engine.c` | Language detection, then recognition; JNI entry points |
 | `test/cli.c` | Runs the same engine on raw recordings |
 | `build.sh` | Whole build, no Gradle |
@@ -31,11 +33,11 @@ export RUSTUP_HOME=$PWD/../tools/rustup CARGO_HOME=$PWD/../tools/cargo
 ../tools/cargo/bin/cargo build --release --features c-api \
     --manifest-path third_party/tinyasr/Cargo.toml --target-dir "$PWD/build/host"
 # models, fetched by the app's own downloader
-../tools/jdk/bin/javac -d build/java src/local/tinyvoice/Models.java test/local/tinyvoice/Download.java
-../tools/jdk/bin/java -cp build/java local.tinyvoice.Download build/models
+../tools/jdk/bin/javac -d build/java src/local/tinyvoice/Json.java src/local/tinyvoice/Models.java test/local/tinyvoice/Download.java
+../tools/jdk/bin/java -cp build/java local.tinyvoice.Download build/models en-ru-uk.tzf   # or another speech model, e.g. ja.tzf
 gcc -O2 -Ithird_party/tinyasr/include -Ijni test/cli.c jni/engine.c \
     build/host/release/libtinyasr.a -lm -ldl -lpthread -o build/cli
-build/cli build/models 0 recording.pcm    # 16 kHz mono s16; 0 = same gain rule as the app
+build/cli build/models en-ru-uk.tzf en,ru 0 recording.pcm  # speech model, codes to listen for (- = all), gain (0 = same rule as the app); 16 kHz mono s16
 ```
 
 There is no emulator setup: Android behaviour (toast, callbacks, mic) can only be checked on the device.
@@ -65,6 +67,12 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 - **Call `beginningOfSpeech()` only after recording.** Lampa gives up 4 s after it unless it gets partial results.
 - **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
+- **One speech model in use at a time** (`Engine.selected`, chosen on the Speech model screen). The helpers
+  (`silero_vad.onnx`, `tinylid.bin`) are always there. Each model is a file for a set of languages from `models.json`.
+- **Which languages tinylid picks from:** one candidate per base language (`uz-Latn` and `uz-Cyrl` are `uz`), because
+  it cannot hear spelling. For `en-ru-uk.tzf` the default is `en,ru` (`Models.defaultListen`): with Ukrainian too, the
+  recording `recordings/…/r4` in our tests was taken for Ukrainian instead of Russian.
+- **Models are chosen only after they pass `engine_check`**, and only then is the choice saved.
 - Rust must be built for ARM with `+neon`, or the build fails.
 - TinyASR is pinned to a commit in `build.sh`, the models are whatever Hugging Face has when the user presses the button, so PC tests may use newer ones than a device.
 - The internet permission is for the model download only, and only from the button. Never send audio or text anywhere.

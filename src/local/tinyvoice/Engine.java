@@ -13,24 +13,41 @@ final class Engine {
     static { System.loadLibrary("tinyvoice"); }
 
     private static final int TRIM = 1600;       // 0.1 s at 16 kHz
+    private static final String PREFS = "models", CHOSEN = "speech";
 
-    private static native byte[] load(String dir);
+    private static native byte[] load(String dir, String speech, String listenFor);
     private static native byte[] run(float[] pcm);
     private static native void denoise(float[] pcm);
     private static native void unload();
     private static native byte[] check(String asr, String vad, String lid);
+    /** The version of TinyASR, which decides which speech models can be used. */
+    static native int version();
+
+    /** The speech model in use: its file name, such as en-ru-uk.tzf. */
+    static String selected(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(CHOSEN, Models.DEFAULT);
+    }
+
+    static boolean ready(Context context) {
+        return Models.ready(context.getFilesDir(), selected(context));
+    }
 
     static synchronized void prepare(Context context) throws IOException {
         if (loaded) return;
         File dir = context.getFilesDir();
-        if (!Models.ready(dir)) throw new IOException("the models are not downloaded yet");
-        byte[] error = load(dir.getPath());
+        String speech = selected(context);
+        if (!Models.ready(dir, speech)) throw new IOException("the models are not downloaded yet");
+        byte[] error = load(dir.getPath(), speech, listenFor(context, speech));
         if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
         loaded = true;
     }
 
-    /** Tries downloaded model files and, if they work, has them replace the ones in use. */
-    static synchronized void install(File asr, File vad, File lid, Runnable rename) throws IOException {
+    /**
+     * Tries downloaded model files and, if they work, has them replace the ones in use, and makes `speech` the speech
+     * model. Called from Models, after the files are downloaded.
+     */
+    static synchronized void install(Context context, String speech, File asr, File vad, File lid, Runnable rename)
+            throws IOException {
         unload();               // first: the projector has little memory for two sets
         loaded = false;
         byte[] error = check(asr.getPath(), vad.getPath(), lid.getPath());
@@ -38,6 +55,28 @@ final class Engine {
             throw new IOException("the new models do not work: " + new String(error, StandardCharsets.UTF_8));
         }
         rename.run();
+        choose(context, speech);
+    }
+
+    /** Makes a speech model that is already downloaded the one in use. */
+    static synchronized void select(Context context, String speech) {
+        unload();
+        loaded = false;
+        choose(context, speech);
+    }
+
+    /** The codes to pick the language from: the user's, else the model's default (see Models.defaultListen). */
+    static String listenFor(Context context, String speech) {
+        String saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("listen." + speech, null);
+        return saved != null ? saved : Models.defaultListen(speech);
+    }
+
+    private static void choose(Context context, String speech) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(CHOSEN, speech).commit();
+    }
+
+    static Models.Installer installer(Context context) {
+        return (speech, asr, vad, lid, rename) -> install(context, speech, asr, vad, lid, rename);
     }
 
     /** Returns {language, text}; both are empty if there was no speech. */

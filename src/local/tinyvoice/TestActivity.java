@@ -1,5 +1,6 @@
 package local.tinyvoice;
 
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -42,7 +43,7 @@ public class TestActivity extends Panel {
     private boolean busy;
     private final Handler handler = new Handler();
 
-    private Button update, play, key;
+    private Button update, play, key, choose;
     private boolean learning;           // the next key press becomes the mic button
     private TextView headline, help, said, details, earlier, models;
     private ProgressBar meter;
@@ -51,9 +52,9 @@ public class TestActivity extends Panel {
     /** Follows a download or update until it ends. */
     private final Runnable progress = new Runnable() {
         @Override public void run() {
-            boolean running = Models.running(), ready = Models.ready(getFilesDir());
+            boolean running = Models.running(), ready = Engine.ready(TestActivity.this);
             update.setEnabled(!running);
-            update.setText(ready ? "Update speech models" : "Download speech models (39 MB)");
+            update.setText(ready ? "Update speech model" : "Download speech model");
             play.setEnabled(!running);
             models.setText(modelStatus(running, ready));
             if (running) {
@@ -116,7 +117,7 @@ public class TestActivity extends Panel {
             release();
             stopPlaying();
             busy = false;
-            Models.start(getFilesDir(), Engine::install);
+            Models.start(getFilesDir(), Engine.selected(this), Engine.version(), Engine.installer(this));
             progress.run();
         });
         key = button(buttons, "", v -> {
@@ -124,6 +125,7 @@ public class TestActivity extends Panel {
             learning = true;
             show("Press your mic button", "Press Back to keep the current one");
         });
+        choose = button(buttons, "Speech model…", v -> startActivity(new Intent(this, ModelsActivity.class)));
         showKey();
         page.addView(buttons);
         models = label("", 16, GREY);
@@ -131,7 +133,7 @@ public class TestActivity extends Panel {
         page.addView(models);
         setContentView(page);
 
-        (Models.ready(getFilesDir()) ? play : update).requestFocus();
+        (Engine.ready(this) ? play : update).requestFocus();
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 0);
         }
@@ -217,7 +219,7 @@ public class TestActivity extends Panel {
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (code != KeyService.micKey(this)) return super.onKeyDown(code, e);
-        if (e.getRepeatCount() == 0 && !busy && !Models.running() && Models.ready(getFilesDir())) {
+        if (e.getRepeatCount() == 0 && !busy && !Models.running() && Engine.ready(this)) {
             busy = true;
             release();
             stopPlaying();
@@ -250,7 +252,7 @@ public class TestActivity extends Panel {
         String language = b.getString(TinyRecognitionService.LANGUAGE);
         done(list == null || list.isEmpty() ? "" : list.get(0), String.format(Locale.US,
                 "%s  ·  %.1f s recorded  ·  %.1f s to recognize",
-                "ru".equals(language) ? "Russian" : "en".equals(language) ? "English" : language,
+                Models.language(language),
                 b.getLong(TinyRecognitionService.RECORDED_MS) / 1000.0,
                 b.getLong(TinyRecognitionService.DECODE_MS) / 1000.0));
     }
@@ -288,24 +290,33 @@ public class TestActivity extends Panel {
 
     /** What is on the device now. Whether Hugging Face has newer files is only checked by the button. */
     private String modelStatus(boolean running, boolean ready) {
-        if (running) return "Speech models: " + (ready ? "updating" : "downloading");
-        if (!ready) return "Speech models: not downloaded";
+        if (running) return "Speech model: " + (ready ? "updating" : "downloading");
+        if (!ready) return "Speech model: " + languages() + " (not downloaded)";
         long size = 0, newest = 0;
-        for (String name : Models.NAMES) {
+        for (String name : new String[] { Models.VAD, Models.LID, Engine.selected(this) }) {
             File file = new File(getFilesDir(), name);
             size += file.length();
             newest = Math.max(newest, file.lastModified());
         }
-        return String.format(Locale.US, "Speech models: ready  ·  English, Russian  ·  %d MB  ·  installed %s",
+        return String.format(Locale.US, "Speech model: ready  ·  %s  ·  %d MB  ·  installed %s", languages(),
                 Math.round(size / 1e6), new SimpleDateFormat("d MMM yyyy", Locale.US).format(new Date(newest)));
+    }
+
+    /** The languages of the speech model in use, such as "English, Russian". */
+    private String languages() {
+        String chosen = Engine.selected(this);
+        for (Models.Speech s : Models.cached(getFilesDir(), Engine.version())) {
+            if (s.file.equals(chosen)) return s.names();
+        }
+        return chosen;
     }
 
     /** What to do next. */
     private void idle() {
-        if (Models.ready(getFilesDir())) {
-            show("Hold the mic button and speak", "Try a film title, in English or Russian");
+        if (Engine.ready(this)) {
+            show("Hold the mic button and speak", "Try a film title, in " + languages());
         } else {
-            show("One step before you start", "Download the speech models. This needs the internet once.");
+            show("One step before you start", "Download the speech model. This needs the internet once.");
         }
         meter.setVisibility(View.INVISIBLE);
     }

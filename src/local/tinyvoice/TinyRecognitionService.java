@@ -51,7 +51,7 @@ public class TinyRecognitionService extends RecognitionService {
 
     @Override public void onCreate() {
         super.onCreate();
-        if (!Models.ready(getFilesDir())) return;
+        if (!Engine.ready(this)) return;
         new Thread(() -> {
             try { Engine.prepare(this); } catch (Throwable e) { Log.e(TAG, "cannot load the models", e); }
         }).start();
@@ -62,7 +62,7 @@ public class TinyRecognitionService extends RecognitionService {
         Session session = current = new Session();
         note(START + getPackageManager().getNameForUid(callback.getCallingUid()));
         boolean ours = callback.getCallingUid() == Process.myUid();    // our panel shows the hint itself
-        if (!Models.ready(getFilesDir())) { noModels(callback, ours); return; }
+        if (!Engine.ready(this)) { noModels(callback, ours); return; }
         new Thread(() -> listen(session, callback, ours)).start();
     }
 
@@ -81,7 +81,7 @@ public class TinyRecognitionService extends RecognitionService {
         super.onDestroy();
     }
 
-    /** Nothing to recognize with until the user downloads the models. */
+    /** Nothing to recognize with until the user downloads the speech model. */
     private void noModels(Callback callback, boolean ours) {
         note("models missing");
         if (!ours) Toast.makeText(this, "Open Tiny Voice to download the speech models", Toast.LENGTH_LONG).show();
