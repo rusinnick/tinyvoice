@@ -68,13 +68,15 @@ Tiny Voice's own screen can play back its latest recording from memory and updat
 | The mic button does nothing on Tiny Voice's screen | Your remote may send a different key. Select **Mic button**, then press your remote's mic button. |
 | The mic button works only on Tiny Voice's screen | The accessibility service is off. See the install steps above. |
 | An app's mic button doesn't use Tiny Voice | Tiny Voice isn't the TV's voice recognizer, or the app uses its own. See the install steps above. |
-| SmartTube's mic button returns no text | A known problem, not fixed yet. You can try holding the remote's mic button without pressing SmartTube's, then picking SmartTube. |
 | Asked to download the speech models | Open Tiny Voice and press **Download speech models**. |
+
+## Tested on
+
+- XGIMI H6 4K projector (Android 9).
 
 ## Will it work on my TV?
 
-It is made for the XGIMI H6 4K projector (Android 9) and has not been tried on other devices. Another TV should work if
-it has:
+Other TVs have not been tried. Another TV should work if it has:
 
 - Android 8 or newer, on an ARM processor that runs 32-bit apps, with NEON.
 - A microphone that apps can record from, such as the one in the remote.
