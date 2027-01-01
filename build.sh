@@ -13,7 +13,7 @@ bt=$tools/build-tools
 jar=$tools/platform/android.jar
 cc=$(echo "$tools"/x_ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin)/armv7a-linux-androideabi24-clang
 out=$here/build/apk
-key=$here/debug.keystore
+key=$here/signing.keystore
 
 # TinyASR source at a fixed commit. The app downloads the models itself.
 if [ ! -d "$src" ]; then
@@ -46,7 +46,7 @@ javac -nowarn --release 8 -cp "$jar:$bt/core-lambda-stubs.jar" -d "$out/classes"
 
 # Keep this keystore: updates must be signed with the same key.
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android \
-    -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Tiny Voice"
+    -alias tinyvoice -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Tiny Voice"
 "$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out "$here/tinyvoice.apk" "$out/aligned.apk"
 "$bt/apksigner" verify "$here/tinyvoice.apk"
 echo "Built $here/tinyvoice.apk"

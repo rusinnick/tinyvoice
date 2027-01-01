@@ -29,7 +29,7 @@ On Linux x86_64 with `git`, `curl`, `unzip`, `zip` and `gcc`:
 ./build.sh         # tinyvoice.apk
 ```
 
-No Gradle. The first build clones TinyASR, at a pinned commit, into `third_party/`, and creates `debug.keystore`.
+No Gradle. The first build clones TinyASR, at a pinned commit, into `third_party/`, and creates `signing.keystore`.
 **Keep it:** Android accepts an update only if it is signed with the same key.
 
 ### 2. Install
@@ -116,7 +116,7 @@ Releases need your signing key as a repository secret. Without it, the build is 
 cannot update an installed app, and a tag build fails instead of releasing:
 
 ```sh
-base64 -w0 debug.keystore | gh secret set DEBUG_KEYSTORE_BASE64
+base64 -w0 signing.keystore | gh secret set SIGNING_KEYSTORE_BASE64
 ```
 
 ## Credits

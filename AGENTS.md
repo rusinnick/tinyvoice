@@ -68,7 +68,7 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 - Rust must be built for ARM with `+neon`, or the build fails.
 - TinyASR is pinned to a commit in `build.sh`, the models are whatever Hugging Face has when the user presses the button, so PC tests may use newer ones than a device.
 - The internet permission is for the model download only, and only from the button. Never send audio or text anywhere.
-- Sign updates with the existing `debug.keystore`.
+- Sign updates with the existing `signing.keystore`.
 - `KeyService` must ignore the mic key while an app's own mic is recording.
 - Raise `versionCode` in `AndroidManifest.xml` for each installed change.
 
