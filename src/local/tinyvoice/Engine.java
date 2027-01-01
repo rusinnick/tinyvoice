@@ -12,6 +12,8 @@ final class Engine {
 
     static { System.loadLibrary("tinyvoice"); }
 
+    private static final int TRIM = 1600;       // 0.1 s at 16 kHz
+
     private static native byte[] load(String dir);
     private static native byte[] run(float[] pcm);
     private static native void unload();
@@ -40,16 +42,40 @@ final class Engine {
     /** Returns {language, text}; both are empty if there was no speech. */
     static synchronized String[] recognize(short[] pcm, int length) throws IOException {
         if (!loaded) throw new IOException("the models are being replaced");
-        byte[] result = run(normalize(pcm, length));
+        float[] speech = normalize(pcm, length);
+        if (speech.length == 0) return new String[] { "", "" };
+        byte[] result = run(speech);
         if (result == null) throw new IOException("recognition failed");
         return new String(result, StandardCharsets.UTF_8).split("\n", 2);
     }
 
-    /** The remote's mic is very quiet, so bring the loud parts up to half of full scale (at most 30 times). */
-    private static float[] normalize(short[] pcm, int length) {
+    /**
+     * Where to start listening. The remote's mic begins with a loud click, which would keep the gain low, so the
+     * first 0.1 s of sound is dropped.
+     */
+    static int afterClick(short[] pcm, int length) {
+        int i = 0;
+        while (i < length && Math.abs(pcm[i]) <= 1) i++;
+        return Math.min(length, i + TRIM);
+    }
+
+    /** Where to stop listening: 0.1 s before the sound ends, which is where the button is let go. */
+    static int beforeRelease(short[] pcm, int length) {
+        int i = length;
+        while (i > 0 && Math.abs(pcm[i - 1]) <= 1) i--;
+        return Math.max(afterClick(pcm, length), i - TRIM);
+    }
+
+    /**
+     * What the recognizer is given: the recording without the first and last 0.1 s of sound. The remote's mic is very quiet, so the loud parts
+     * are brought up to half of full scale (at most 30 times).
+     */
+    static float[] normalize(short[] pcm, int length) {
+        int from = afterClick(pcm, length);
+        length = beforeRelease(pcm, length) - from;
         float[] x = new float[length], m = new float[length];
         for (int i = 0; i < length; i++) {
-            x[i] = pcm[i] / 32768f;
+            x[i] = pcm[from + i] / 32768f;
             m[i] = Math.abs(x[i]);
         }
         Arrays.sort(m);

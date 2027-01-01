@@ -21,6 +21,16 @@ int main(int argc, char **argv) {
         size_t n = fread(s, 2, 16000 * 60, f);
         fclose(f);
         float gain = atof(argv[2]);
+        if (gain == 0) {        /* like the app, drop the first and last 0.1 s of sound */
+            size_t from = 0;
+            while (from < n && abs(s[from]) <= 1) from++;
+            from = from + 1600 < n ? from + 1600 : n;
+            size_t to = n;
+            while (to > 0 && abs(s[to - 1]) <= 1) to--;
+            to = to > from + 1600 ? to - 1600 : from;
+            n = to - from;
+            memmove(s, s + from, n * sizeof *s);
+        }
         for (size_t k = 0; k < n; k++) { x[k] = s[k] / 32768.f; m[k] = x[k] < 0 ? -x[k] : x[k]; }
         if (gain == 0 && n) {   /* same rule as Engine.normalize in the app */
             qsort(m, n, sizeof *m, by_value);

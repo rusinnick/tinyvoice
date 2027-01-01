@@ -6,10 +6,11 @@ import android.os.Handler;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 
-/** For apps whose mic button asks Android to listen for them: a panel that returns the text to the app. */
+/** For apps whose mic button asks Android to listen for them: a full-screen UI that returns text to the app. */
 public class RecognizeActivity extends Panel {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        showFullScreen();
         text.setText(HOLD);
         listen();
     }

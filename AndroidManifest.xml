@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.tinyvoice" android:versionCode="7" android:versionName="1.6">
+    package="local.tinyvoice" android:versionCode="12" android:versionName="1.11">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -9,12 +9,12 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Android's speech service, the listening panel that some apps' mic buttons ask for,
+    <!-- Android's speech service, the listening screen that some apps' mic buttons ask for,
          and the remote's mic button. -->
     <application android:label="Tiny Voice" android:icon="@drawable/icon"
         android:banner="@drawable/icon" android:allowBackup="false">
         <activity android:name=".RecognizeActivity" android:exported="true" android:excludeFromRecents="true"
-            android:theme="@style/Listen"
+            android:theme="@style/Recognize"
             android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -33,7 +33,7 @@
             android:theme="@style/Listen"
             android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation" />
         <!-- The home screen icon. -->
-        <activity android:name=".TestActivity" android:exported="true" android:theme="@style/Listen"
+        <activity android:name=".TestActivity" android:exported="true" android:theme="@style/Recognize"
             android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

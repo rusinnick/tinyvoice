@@ -10,9 +10,10 @@ Made for the XGIMI H6 4K (Android 9, 32-bit ARM).
 ## Features
 
 - **Voice input in apps:** acts as Android's speech recognition service, so apps' own mic buttons use it. Also answers
-  `android.speech.action.RECOGNIZE_SPEECH` with a small listening panel.
+  `android.speech.action.RECOGNIZE_SPEECH` with a full-screen listening UI.
 - **Voice search from the remote:** hold the mic button anywhere, speak, and pick which app to search.
-- **Test screen:** see what gets recognized, in which language, and how long it took.
+- **Test screen:** a full-screen app with a sound level meter, the recognized text, language and timing, playback of the
+  last recording, and the state of the models. Here you can also set which key is the mic button, if your remote does not send F5.
 - **Models on demand:** a small APK; you download and update the models with a button.
 - Chooses English or Russian for each phrase, boosts the remote's very quiet microphone, and reminds you to hold the
   button.

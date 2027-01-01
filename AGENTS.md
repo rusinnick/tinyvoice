@@ -9,9 +9,9 @@ and how to build and install it.
 |---|---|
 | `src/local/tinyvoice/TinyRecognitionService.java` | Recording, end-of-speech detection, callbacks to apps, hint, log |
 | `src/local/tinyvoice/Engine.java` | Loads the models, normalizes gain, calls the native code |
-| `src/local/tinyvoice/Panel.java` | Panel UI and recognizer shared by the two activities |
-| `src/local/tinyvoice/RecognizeActivity.java` | Panel for `RECOGNIZE_SPEECH` |
-| `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5) |
+| `src/local/tinyvoice/Panel.java` | UI and recognizer shared by the activities |
+| `src/local/tinyvoice/RecognizeActivity.java` | Full-screen UI for `RECOGNIZE_SPEECH` |
+| `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5 unless changed on the test screen) |
 | `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
 | `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen |
 | `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; no Android imports |
@@ -57,6 +57,8 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
 
 - **The remote sends exact silence** (|sample| <= 1) until its mic button is pressed. End-of-speech detection and the
   hint rely on this.
+- **The remote's sound begins with a click.** `Engine.normalize` drops the first and the last 0.1 s of sound before
+  setting the gain; `test/cli.c` does the same.
 - **Call `beginningOfSpeech()` only after recording.** Lampa gives up 4 s after it unless it gets partial results.
 - **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.

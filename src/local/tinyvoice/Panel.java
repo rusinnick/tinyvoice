@@ -14,13 +14,14 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** A panel over the current app with one line of text, and the speech recognition behind it. */
+/** Shared text UI and speech recognizer for the app-triggered screen and remote-mic panel. */
 abstract class Panel extends Activity implements RecognitionListener {
     static final String HOLD = "Hold the mic button on the remote and speak";
 
     protected TextView text;
-    protected LinearLayout box;           // the rounded panel around the text
+    protected LinearLayout box;           // the text container
     protected SpeechRecognizer recognizer;
+    private FrameLayout frame;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -37,11 +38,25 @@ abstract class Panel extends Activity implements RecognitionListener {
         box.setPadding(70, 40, 70, 40);
         box.setBackground(back);
         box.addView(text);
-        FrameLayout frame = new FrameLayout(this);
+        frame = new FrameLayout(this);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         p.bottomMargin = 90;
         frame.addView(box, p);
         setContentView(frame);
+    }
+
+    /** Turns this panel into an opaque, full-screen recognition UI. */
+    protected void showFullScreen() {
+        frame.setBackgroundColor(0xFF202124);
+        box.setBackgroundColor(Color.TRANSPARENT);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(48, 48, 48, 48);
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) box.getLayoutParams();
+        p.width = FrameLayout.LayoutParams.MATCH_PARENT;
+        p.height = FrameLayout.LayoutParams.MATCH_PARENT;
+        p.gravity = Gravity.CENTER;
+        p.bottomMargin = 0;
+        box.setLayoutParams(p);
     }
 
     /** Starts recording with our own service, whichever one the system uses. */
