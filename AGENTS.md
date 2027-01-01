@@ -1,7 +1,7 @@
 # Notes for coding agents
 
 Tiny Voice is an offline English/Russian `RecognitionService` for an XGIMI H6 projector. See `README.md` for what it does
-and how to build and install it.
+and how to install it, and `DEVELOPMENT.md` for building and releasing.
 
 ## Layout
 

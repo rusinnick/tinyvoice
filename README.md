@@ -2,124 +2,118 @@
 
 [![build](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml/badge.svg)](https://github.com/rusinnick/tinyvoice/actions/workflows/build.yml)
 
-Voice input and voice search in **English and Russian** for an Android TV projector. Speech is recognized on the device
-with Telegram's [TinyASR](https://github.com/dkaraush/tinyasr): no cloud service, and audio never leaves the projector.
+Talk to your TV in **English or Russian**. Tiny Voice adds voice input and voice search to Android TVs and projectors,
+including ones without Google services. Your speech is recognized on the device itself and is never sent anywhere.
 
-Made for the XGIMI H6 4K (Android 9, 32-bit ARM).
+## Quick start
 
-## Features
+1. **Download** `tinyvoice-<version>.apk` from the [latest release](https://github.com/rusinnick/tinyvoice/releases/latest).
+2. **Install it** from a [flash drive](#install-from-a-flash-drive) or [with `adb`](#install-with-adb).
+3. **Open Tiny Voice** and allow it to use the microphone.
+4. **Press "Download speech models"** (39 MB). You need the internet for this once.
+5. **Hold the remote's mic button and speak.** The screen shows what it heard.
 
-- **Voice input in apps:** acts as Android's speech recognition service, so apps' own mic buttons use it. Also answers
-  `android.speech.action.RECOGNIZE_SPEECH` with a full-screen listening UI.
-- **Voice search from the remote:** hold the mic button anywhere, speak, and pick which app to search.
-- **Test screen:** a full-screen app with a sound level meter, the recognized text, language and timing, playback of the
-  last recording, and the state of the models. Here you can also set which key is the mic button, if your remote does not send F5.
-- **Models on demand:** a small APK; you download and update the models with a button.
-- Chooses English or Russian for each phrase, reduces the hiss and boosts the remote's very quiet microphone, and
-  reminds you to hold the button.
+### Install from a flash drive
 
-## Getting started
+Copy the APK to the drive, open it in a file manager on the TV, and allow installing from unknown sources if asked.
+Then continue from step 3.
 
-### 1. Build
+Without a computer, two things depend on what your TV's settings offer:
 
-On Linux x86_64 with `git`, `curl`, `unzip`, `zip` and `gcc`:
+- **The remote's mic button outside Tiny Voice.** Turn on **Tiny Voice mic button** in the accessibility settings
+  (on stock Android TV: Device Preferences → Accessibility). Some TVs hide this.
+- **Other apps' mic buttons.** Tiny Voice has to be the TV's voice recognizer. If the TV already has another one and no
+  setting to change it, you need `adb`.
 
-```sh
-./setup-tools.sh   # once: JDK 17, Android build tools 34, platform 28, NDK r27d, Rust 1.101, into ../tools
-./build.sh         # tinyvoice.apk
-```
+### Install with `adb`
 
-No Gradle. The first build clones TinyASR, at a pinned commit, into `third_party/`, and creates `signing.keystore`.
-**Keep it:** Android accepts an update only if it is signed with the same key.
-
-### 2. Install
-
-With `adb` connected to the projector:
+With `adb` connected to the TV:
 
 ```sh
-adb install -r tinyvoice.apk
-adb shell pm grant local.tinyvoice android.permission.RECORD_AUDIO
-adb shell settings get secure voice_recognition_service    # note the current one, to be able to go back
+adb install -r tinyvoice-<version>.apk
+
+# Note the current voice recognizer, so that you can go back to it
+adb shell settings get secure voice_recognition_service
+
+# Let other apps' mic buttons use Tiny Voice
 adb shell settings put secure voice_recognition_service local.tinyvoice/local.tinyvoice.TinyRecognitionService
-```
 
-### 3. Download the models
-
-Open **Tiny Voice** on the projector and press **Download models**.
-
-### 4. Turn on the remote's mic button (optional)
-
-Needed only for voice search from the remote. It uses an accessibility service, which sees key presses but not screen
-contents.
-
-```sh
+# Let the remote's mic button work everywhere
 adb shell settings put secure enabled_accessibility_services local.tinyvoice/local.tinyvoice.KeyService
 adb shell settings put secure accessibility_enabled 1
 ```
 
-The first command **replaces** the list of enabled accessibility services. If you use others, add them, separated by `:`.
-If the older separate Voice Button app is installed, remove it first: `adb uninstall local.voicebutton`.
+The `enabled_accessibility_services` command **replaces** the list of enabled accessibility services. If you use others,
+add them to it, separated by `:`.
 
 ## Using it
 
-The remote's microphone sends sound only while its mic button has been pressed. Every way of using voice needs you to
-**hold that button while you speak**.
+**Hold the mic button on the remote while you speak.**
 
-| Where | What to do | Result |
+| Where | What to do | What happens |
 |---|---|---|
 | In an app | Press the app's mic, then hold the remote's mic button | The text goes into that app |
-| Anywhere else | Hold the remote's mic button | Pick an app, and it searches there |
-| Tiny Voice's own screen | Hold the remote's mic button | Shows the text, language and timings |
+| Anywhere else | Hold the remote's mic button | You pick an app, and it searches there |
+| Tiny Voice's own screen | Hold the remote's mic button | It shows the text, language and timing |
 
-The app list is every installed app that declares Android's search action or opens links from a popular video site.
-Declaring it does not guarantee that the app shows results.
+Tiny Voice's own screen also plays back the last recording and updates the speech models.
 
-## Models
+## If something goes wrong
 
-Nothing is downloaded automatically. The **Download models** button fetches about 39 MB (45 MB unpacked) from
-[Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR). That is the only use of the internet permission.
+| Problem | What to try |
+|---|---|
+| "I didn't hear anything" | Keep the mic button held until you finish speaking. |
+| "I didn't catch that" | Open Tiny Voice, try again and press **Play it back** to hear what the TV heard. |
+| The mic button does nothing on Tiny Voice's screen | Your remote may send a different key. Select **Mic button**, then press your remote's mic button. |
+| The mic button works only on Tiny Voice's screen | The accessibility service is off. See the install steps above. |
+| An app's mic button doesn't use Tiny Voice | Tiny Voice isn't the TV's voice recognizer, or the app uses its own. See the install steps above. |
+| SmartTube's mic button returns no text | A known problem, not fixed yet. You can try holding the remote's mic button without pressing SmartTube's, then picking SmartTube. |
+| Asked to download the speech models | Open Tiny Voice and press **Download speech models**. |
 
-Afterwards the button reads **Update models** and fetches whatever has changed. Each file is checked against the SHA-256
-that Hugging Face lists, and new models replace the old ones only if the app can load them. The model version is not
-pinned, so an update brings whatever is published at that moment, and there is no rollback.
+## Will it work on my TV?
 
-## Status
+It is made for the XGIMI H6 4K projector (Android 9) and has not been tried on other devices. Another TV should work if
+it has:
 
-The test screen, app list, model download, hints and sound level are built but **not yet tried on the projector**.
-There, a 5 second phrase took about 1.4 s to recognize.
+- Android 8 or newer, on an ARM processor that runs 32-bit apps, with NEON.
+- A microphone that apps can record from, such as the one in the remote.
 
-### Language detection
+Tiny Voice knows you have stopped speaking by the exact silence that the H6 remote sends when its button is not held.
+With a microphone that is always on, it may keep recording until the app stops it, or for 20 seconds.
 
-Tested on a PC with 60 English and 60 Russian read sentences from [FLEURS](https://huggingface.co/datasets/google/fleurs):
+Even on the H6, the test screen, app list, model download, hints and sound level have **not been tried yet**. A 5 second
+phrase took about 1.4 s to recognize there.
 
-| Clip length | English correct | Russian correct |
-|---|---|---|
-| 1 s | 52 / 60 | 48 / 60 |
-| 2 s | 60 / 60 | 52 / 60 |
-| 3 s and full | all | all |
+## Privacy
 
-Most misses are clips in which no speech was found. This was clean speech, not the projector's remote, and mixed Russian
-and English was not tested.
+- Speech is recognized on the TV. No audio or text leaves it.
+- The internet is used only to download the speech models, and only when you press the button.
+- The **last recording** and a log of the **last 5 recognitions** are saved on the TV, to help find problems. Other apps
+  with permission to read storage can read them. Uninstalling Tiny Voice deletes them.
+- The accessibility service sees key presses, not what is on the screen.
 
-## CI and releases
+## Speech models
 
-GitHub Actions builds the APK on every push to `main` and on pull requests, and keeps it as a workflow artifact for
-7 days. A release is published only when you push a `v<versionName>` tag, with the APK attached:
+The models come from [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR): about 39 MB to download, 45 MB on
+the TV. **Update speech models** fetches whatever has changed. An update is used only if the app can load it, but there is
+no way to go back to an older version.
+
+## Removing it
+
+With `adb`, put back the voice recognizer you noted during installation, then uninstall:
 
 ```sh
-git tag v1.6 && git push origin v1.6
+adb shell settings put secure voice_recognition_service <the one you noted>
+adb uninstall local.tinyvoice
 ```
 
-For the next release, first raise `versionCode` and `versionName` in `AndroidManifest.xml`.
+Without `adb`, uninstall it in the TV's app settings.
 
-Releases need your signing key as a repository secret. Without it, the build is signed with a throwaway key, which
-cannot update an installed app, and a tag build fails instead of releasing:
+## Development
 
-```sh
-base64 -w0 signing.keystore | gh secret set SIGNING_KEYSTORE_BASE64
-```
+See [DEVELOPMENT.md](DEVELOPMENT.md) for building, testing and releasing.
 
 ## Credits
 
-[TinyASR and TinyLID](https://github.com/dkaraush/tinyasr) (Apache 2.0),
+[TinyASR and TinyLID](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0),
 [model weights](https://huggingface.co/TelegramMessenger/TinyASR), and Silero VAD, which is published with them.
