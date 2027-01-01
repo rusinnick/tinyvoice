@@ -32,8 +32,6 @@
             android:launchMode="singleInstance" android:excludeFromRecents="true"
             android:theme="@style/Listen"
             android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation" />
-        <activity android:name=".ModelsActivity" android:exported="false" android:theme="@style/Recognize"
-            android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation" />
         <!-- The home screen icon. -->
         <activity android:name=".TestActivity" android:exported="true" android:theme="@style/Recognize"
             android:configChanges="locale|layoutDirection|keyboard|keyboardHidden|navigation">

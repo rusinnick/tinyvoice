@@ -15,9 +15,13 @@ import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
@@ -28,6 +32,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -43,7 +48,10 @@ public class TestActivity extends Panel {
     private boolean busy;
     private final Handler handler = new Handler();
 
-    private Button update, play, key, choose;
+    private Button update, play, key;
+    private Spinner speech;
+    private ArrayAdapter<String> names;
+    private List<Models.Speech> offered = new ArrayList<>();   // in the order of the dropdown
     private boolean learning;           // the next key press becomes the mic button
     private TextView headline, help, said, details, earlier, models;
     private ProgressBar meter;
@@ -54,7 +62,7 @@ public class TestActivity extends Panel {
         @Override public void run() {
             boolean running = Models.running(), ready = Engine.ready(TestActivity.this);
             update.setEnabled(!running);
-            update.setText(ready ? "Update speech model" : "Download speech model");
+            speech.setEnabled(!running);
             play.setEnabled(!running);
             models.setText(modelStatus(running, ready));
             if (running) {
@@ -65,6 +73,7 @@ public class TestActivity extends Panel {
                 meter.setVisibility(View.VISIBLE);
                 handler.postDelayed(this, 500);
             } else {
+                refreshSpeeches();
                 idle();
                 if (Models.result() != null) help.setText(Models.result());
             }
@@ -109,25 +118,48 @@ public class TestActivity extends Panel {
         earlier.setPadding(0, dp(8), 0, 0);
         page.addView(earlier);
 
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setGravity(Gravity.CENTER);
-        buttons.setPadding(0, dp(24), 0, 0);
-        play = button(buttons, "Play it back", v -> play());
-        update = button(buttons, "", v -> {
+        LinearLayout first = buttonRow(page);
+        play = button(first, "Play it back", v -> play());
+
+        LinearLayout second = buttonRow(page);
+        key = button(second, "", v -> {
+            if (busy) return;
+            learning = true;
+            show("Press your mic button", "Press Back to keep the current one");
+        });
+        showKey();
+
+        LinearLayout third = buttonRow(page);
+        names = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, new ArrayList<String>()) {
+            @Override public View getView(int position, View convert, ViewGroup parent) {
+                TextView t = (TextView) super.getView(position, convert, parent);
+                t.setTextColor(WHITE);
+                t.setTextSize(18);
+                return t;
+            }
+            @Override public View getDropDownView(int position, View convert, ViewGroup parent) {
+                TextView t = (TextView) super.getDropDownView(position, convert, parent);
+                t.setTextColor(WHITE);
+                t.setTextSize(18);
+                t.setPadding(dp(16), dp(12), dp(16), dp(12));
+                t.setBackgroundColor(CARD);
+                return t;
+            }
+        };
+        speech = new Spinner(this);
+        speech.setAdapter(names);
+        speech.setBackground(rounded(CARD));
+        speech.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(460), dp(56));
+        sp.setMargins(dp(8), 0, dp(8), 0);
+        third.addView(speech, sp);
+        update = button(third, "Update model", v -> {
             release();
             stopPlaying();
             busy = false;
             Models.start(getFilesDir(), Engine.selected(this), Engine.version(), Engine.installer(this));
             progress.run();
         });
-        key = button(buttons, "", v -> {
-            if (busy) return;
-            learning = true;
-            show("Press your mic button", "Press Back to keep the current one");
-        });
-        choose = button(buttons, "Speech model…", v -> startActivity(new Intent(this, ModelsActivity.class)));
-        showKey();
-        page.addView(buttons);
         models = label("", 16, GREY);
         models.setPadding(0, dp(16), 0, 0);
         page.addView(models);
@@ -356,6 +388,61 @@ public class TestActivity extends Panel {
     private void stopPlaying() {
         if (player != null) player.release();
         player = null;
+    }
+
+    private LinearLayout buttonRow(LinearLayout page) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, dp(16), 0, 0);
+        page.addView(row);
+        return row;
+    }
+
+    /** The dropdown: the speech models that TinyASR offers, with "saved" after those on the device. */
+    private void refreshSpeeches() {
+        String chosen = Engine.selected(this);
+        offered = new ArrayList<>(Models.cached(getFilesDir(), Engine.version()));
+        boolean found = false;
+        for (Models.Speech s : offered) found |= s.file.equals(chosen);
+        if (!found) offered.add(0, new Models.Speech(chosen, new ArrayList<String>()));
+        List<String> labels = new ArrayList<>();
+        int at = 0;
+        for (int i = 0; i < offered.size(); i++) {
+            Models.Speech s = offered.get(i);
+            if (s.file.equals(chosen)) at = i;
+            String words = s.codes.isEmpty() ? s.file : s.names();
+            labels.add(Models.ready(getFilesDir(), s.file) ? words + "  ·  saved" : words);
+        }
+        names.clear();
+        names.addAll(labels);
+        speech.setSelection(at, false);
+        if (speech.getOnItemSelectedListener() == null) speech.setOnItemSelectedListener(picked);
+    }
+
+    /** Only a choice that differs from the model in use does anything; the refresh itself selects the model in use. */
+    private final AdapterView.OnItemSelectedListener picked = new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+            if (position >= offered.size() || Models.running()) return;
+            String file = offered.get(position).file;
+            if (!file.equals(Engine.selected(TestActivity.this))) choose(file);
+        }
+
+        @Override public void onNothingSelected(AdapterView<?> parent) { }
+    };
+
+    /** Makes a model the one in use: at once if it is downloaded, else once it is downloaded. */
+    private void choose(String file) {
+        release();
+        stopPlaying();
+        busy = false;
+        if (Models.ready(getFilesDir(), file)) {
+            Engine.select(this, file);
+            refreshSpeeches();
+            idle();
+            return;
+        }
+        Models.start(getFilesDir(), file, Engine.version(), Engine.installer(this));
+        progress.run();
     }
 
     private void show(String state, String hint) {

@@ -13,10 +13,9 @@ and how to install it, and `DEVELOPMENT.md` for building and releasing.
 | `src/local/tinyvoice/RecognizeActivity.java` | Full-screen UI for `RECOGNIZE_SPEECH` |
 | `src/local/tinyvoice/KeyService.java` | Accessibility service that catches the remote's mic key (F5 unless changed on the test screen) |
 | `src/local/tinyvoice/ListenActivity.java` | Panel for the mic key; asks which app to search; the list is discovered, no app names in code |
-| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen, button to the speech model screen |
+| `src/local/tinyvoice/TestActivity.java` | Launcher entry: test recording and recognition on screen; dropdown of speech models and update button |
 | `src/local/tinyvoice/Models.java` | Downloads and updates the models from Hugging Face, only on request; reads the model list; no Android imports |
 | `src/local/tinyvoice/Json.java` | Minimal JSON reader for `models.json`; no Android imports |
-| `src/local/tinyvoice/ModelsActivity.java` | "Speech model" screen: lists every speech model, downloads the one chosen |
 | `jni/engine.c` | Language detection, then recognition; JNI entry points |
 | `test/cli.c` | Runs the same engine on raw recordings |
 | `build.sh` | Whole build, no Gradle |
