@@ -61,10 +61,16 @@ abstract class Panel extends Activity implements RecognitionListener {
 
     /** Starts recording with our own service, whichever one the system uses. */
     protected void listen() {
+        listen(false);
+    }
+
+    protected void listen(boolean keepForTestScreen) {
         recognizer = SpeechRecognizer.createSpeechRecognizer(this,
                 new ComponentName(this, TinyRecognitionService.class));
         recognizer.setRecognitionListener(this);
-        recognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH));
+        Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        if (keepForTestScreen) request.putExtra(TinyRecognitionService.TEST_RECORDING, true);
+        recognizer.startListening(request);
     }
 
     protected void release() {

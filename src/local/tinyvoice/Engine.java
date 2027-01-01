@@ -1,53 +1,152 @@
 package local.tinyvoice;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
-/** TinyASR through jni/engine.c. Models holds the downloading. */
+/**
+ * TinyASR through jni/engine.c. Enabled languages are detected, then the model file for the selected language is loaded.
+ * Models holds the downloading.
+ */
 final class Engine {
-    private static boolean loaded;
-
     static { System.loadLibrary("tinyvoice"); }
 
     private static final int TRIM = 1600;       // 0.1 s at 16 kHz
+    private static final String PREFS = "models", ENABLED = "enabled";
 
-    private static native byte[] load(String dir);
-    private static native byte[] run(float[] pcm);
-    private static native void denoise(float[] pcm);
+    private static native byte[] load(String dir, String speech);
     private static native void unload();
     private static native byte[] check(String asr, String vad, String lid);
+    private static native void denoise(float[] pcm);
+    private static native byte[] names(String codes);
+    private static native byte[] detect(float[] pcm, String names, float[] rating);
+    private static native byte[] run(float[] pcm, String code);
+    /** The version of TinyASR, which decides which speech models can be used. */
+    static native int version();
 
-    static synchronized void prepare(Context context) throws IOException {
-        if (loaded) return;
-        File dir = context.getFilesDir();
-        if (!Models.ready(dir)) throw new IOException("the models are not downloaded yet");
-        byte[] error = load(dir.getPath());
-        if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
-        loaded = true;
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Tries downloaded model files and, if they work, has them replace the ones in use. */
-    static synchronized void install(File asr, File vad, File lid, Runnable rename) throws IOException {
+    /** The languages the user enabled, in the order they were enabled. */
+    static synchronized List<String> enabled(Context context) {
+        List<String> selected = new ArrayList<>();
+        List<String> oldFiles = new ArrayList<>();
+        for (String value : prefs(context).getString(ENABLED, Models.DEFAULT).split(",")) {
+            if (value.isEmpty()) continue;
+            if (value.endsWith(".tzf")) oldFiles.add(value);
+            else if (!selected.contains(value)) selected.add(value);
+        }
+        if (!oldFiles.isEmpty()) {
+            List<String> migrated = Models.languagesForFiles(context.getFilesDir(), oldFiles, version());
+            for (String code : migrated) if (!selected.contains(code)) selected.add(code);
+            if (!migrated.isEmpty()) prefs(context).edit().putString(ENABLED, String.join(",", selected)).commit();
+        }
+        return selected;
+    }
+
+    /** The enabled languages whose model files are downloaded: what recognition can use. */
+    static List<Models.Speech> usable(Context context) {
+        return Models.usable(context.getFilesDir(), enabled(context), version());
+    }
+
+    static boolean ready(Context context) {
+        return !usable(context).isEmpty();
+    }
+
+    static synchronized void setLanguage(Context context, String language, boolean on) {
+        List<String> languages = enabled(context);
+        if (on && !languages.contains(language)) languages.add(language);
+        if (!on) languages.remove(language);
+        prefs(context).edit().putString(ENABLED, String.join(",", languages)).commit();
+    }
+
+    static synchronized void disable(Context context, String language) {
+        unload();
+        setLanguage(context, language, false);
+    }
+
+    /** Loads the first usable model, so that the first recognition is not slow. */
+    static synchronized void prepare(Context context) throws IOException {
+        List<Models.Speech> usable = usable(context);
+        if (usable.isEmpty()) throw new IOException("the models are not downloaded yet");
+        byte[] error = load(context.getFilesDir().getPath(), usable.get(0).file);
+        if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Tries a downloaded model file and, if it works, replaces it and enables the requested languages.
+     * Called from Models after the files are downloaded.
+     */
+    static synchronized void install(Context context, String speech, File asr, File vad, File lid, Runnable rename,
+            List<String> enableLanguages) throws IOException {
         unload();               // first: the projector has little memory for two sets
-        loaded = false;
         byte[] error = check(asr.getPath(), vad.getPath(), lid.getPath());
         if (error != null) {
             throw new IOException("the new models do not work: " + new String(error, StandardCharsets.UTF_8));
         }
         rename.run();
+        for (String language : enableLanguages) setLanguage(context, language, true);
     }
 
-    /** Returns {language, text}; both are empty if there was no speech. */
-    static synchronized String[] recognize(short[] pcm, int length) throws IOException {
-        if (!loaded) throw new IOException("the models are being replaced");
+    static Models.Installer installer(Context context, List<String> enableLanguages) {
+        List<String> selected = new ArrayList<>(enableLanguages);
+        return (speech, asr, vad, lid, rename) -> install(context, speech, asr, vad, lid, rename, selected);
+    }
+
+    static final class Result {
+        final String language, text;
+        final float languageRating;
+
+        Result(String language, String text, float languageRating) {
+            this.language = language;
+            this.text = text;
+            this.languageRating = languageRating;
+        }
+    }
+
+    /** The language is picked among usable models; rating is available when tinylid compares multiple candidates. */
+    static synchronized Result recognize(Context context, short[] pcm, int length) throws IOException {
+        List<Models.Speech> usable = usable(context);
+        if (usable.isEmpty()) throw new IOException("no speech model is ready");
         float[] speech = normalize(pcm, length);
-        if (speech.length == 0) return new String[] { "", "" };
-        byte[] result = run(speech);
-        if (result == null) throw new IOException("recognition failed");
-        return new String(result, StandardCharsets.UTF_8).split("\n", 2);
+        if (speech.length == 0) return new Result("", "", Float.NaN);
+
+        StringBuilder codes = new StringBuilder();
+        for (Models.Speech s : usable) {
+            for (String code : s.codes) {
+                if (codes.length() > 0) codes.append(',');
+                codes.append(code);
+            }
+        }
+        byte[] listed = names(codes.toString());
+        if (listed == null) throw new IOException("cannot list the languages");
+        String names = new String(listed, StandardCharsets.UTF_8);
+        String picked;
+        float[] rating = { Float.NaN };
+        if (names.isEmpty()) {
+            picked = usable.get(0).codes.get(0);               // tinylid knows none of them: the first language
+        } else if (!names.contains(",")) {
+            picked = names;                                    // only one language: nothing to choose
+        } else {
+            byte[] heard = detect(speech, names, rating);
+            if (heard == null) throw new IOException("language detection failed");
+            picked = new String(heard, StandardCharsets.UTF_8);
+            if (picked.isEmpty()) return new Result("", "", Float.NaN);
+        }
+
+        String[] where = Models.locate(usable, picked);
+        if (where == null) throw new IOException("no speech model has " + picked);
+        byte[] error = load(context.getFilesDir().getPath(), where[0]);
+        if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
+        byte[] text = run(speech, where[1]);
+        if (text == null) throw new IOException("recognition failed");
+        return new Result(where[1], new String(text, StandardCharsets.UTF_8), rating[0]);
     }
 
     /**

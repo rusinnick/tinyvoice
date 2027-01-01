@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "tinyasr.h"
 #include "tinylid.h"
 #include "engine.h"
@@ -9,6 +10,7 @@
 #define THREADS 4
 static tinyasr_models *asr;
 static TinylidModel *lid;
+static char speech[256];             /* file name of the speech model in asr */
 
 static unsigned char *slurp(const char *dir, const char *name, size_t *len) {
     char path[512];
@@ -25,14 +27,18 @@ static unsigned char *slurp(const char *dir, const char *name, size_t *len) {
     return p;
 }
 
-int engine_load(const char *dir, char *err, size_t err_len) {
+int engine_load(const char *dir, const char *name, char *err, size_t err_len) {
+    if (asr && strcmp(speech, name)) { tinyasr_free(asr); asr = NULL; }
     if (asr && lid) return 0;
     char a[512], v[512];
-    snprintf(a, sizeof a, "%s/en-ru-uk.tzf", dir);
+    snprintf(a, sizeof a, "%s/%s", dir, name);
     snprintf(v, sizeof v, "%s/silero_vad.onnx", dir);
-    if (!asr) asr = tinyasr_load_file(a, v, err, err_len);
-    if (!asr) return -1;
-    tinyasr_set_threads(asr, THREADS);
+    if (!asr) {
+        asr = tinyasr_load_file(a, v, err, err_len);
+        if (!asr) return -1;
+        snprintf(speech, sizeof speech, "%s", name);
+        tinyasr_set_threads(asr, THREADS);
+    }
     size_t ln, vn;
     unsigned char *l = slurp(dir, "tinylid.bin", &ln), *s = slurp(dir, "silero_vad.onnx", &vn);
     if (l && !lid) lid = tinylid_load(l, ln);
@@ -49,18 +55,15 @@ void engine_unload(void) {
     if (lid) tinylid_free(lid);
     asr = NULL;
     lid = NULL;
+    speech[0] = 0;
 }
 
 int engine_check(const char *asr_path, const char *vad_path, const char *lid_path, char *err, size_t err_len) {
     tinyasr_models *a = tinyasr_load_file(asr_path, vad_path, err, err_len);
     if (!a) return -1;
-    int en = 0, ru = 0;
-    for (uint32_t i = 0; i < tinyasr_lang_count(a); i++) {
-        en |= !strcmp(tinyasr_lang(a, i), "en");
-        ru |= !strcmp(tinyasr_lang(a, i), "ru");
-    }
+    uint32_t languages = tinyasr_lang_count(a);
     tinyasr_free(a);
-    if (!en || !ru) { snprintf(err, err_len, "the speech model lacks English or Russian"); return -1; }
+    if (languages == 0) { snprintf(err, err_len, "the speech model has no languages"); return -1; }
     FILE *f = fopen(lid_path, "rb");
     if (!f) { snprintf(err, err_len, "cannot read the language model"); return -1; }
     fseek(f, 0, SEEK_END);
@@ -186,13 +189,91 @@ void engine_denoise(float *x, size_t n) {
     free(weight);
 }
 
-int engine_run(const float *pcm, size_t n, char *lang, size_t lang_len, char *text, size_t text_len) {
+/* Whether tinylid knows this code. */
+static int known(const char *code) {
+    if (!lid) return 0;
+    for (uint32_t i = 0; i < tinylid_num_languages(lid); i++) {
+        if (!strcasecmp(tinylid_language(lid, i), code)) return 1;
+    }
+    return 0;
+}
+
+/* tinylid's names for the codes (comma-separated, as the speech models name them), written to out as comma-separated
+   names. A code tinylid does not know is given by its base ("zh-Hans" is "zh"); codes of one base give one name, as
+   tinylid cannot hear spelling ("uz-Latn" and "uz-Cyrl" are both "uz"). Codes that are unknown too are left out.
+   Returns how many names there are. */
+int engine_names(const char *codes, char *out, size_t cap) {
+    char list[4096] = ",";                                  /* ",en,ru," : every name between commas */
+    int count = 0;
+    for (const char *p = codes; *p; ) {
+        size_t len = strcspn(p, ",");
+        if (len > 0 && len < 64) {
+            char code[64], name[64], key[80];
+            snprintf(code, sizeof code, "%.*s", (int)len, p);
+            snprintf(name, sizeof name, "%s", code);
+            if (!known(name)) {
+                snprintf(name, sizeof name, "%.*s", (int)strcspn(code, "-_"), code);
+                if (!known(name)) name[0] = 0;
+            }
+            snprintf(key, sizeof key, ",%s,", name);
+            if (name[0] && !strstr(list, key) && strlen(list) + strlen(name) + 2 < sizeof list) {
+                strcat(list, name);
+                strcat(list, ",");
+                count++;
+            }
+        }
+        p += len;
+        if (*p == ',') p++;
+    }
+    size_t n = strlen(list);
+    if (n > 1) list[n - 1] = 0;                             /* the last comma */
+    snprintf(out, cap, "%s", list + 1);
+    return count;
+}
+
+/* tinylid's pick among the names (from engine_names): writes it to picked. Returns 1 if a language was heard, 0 if
+   there was no speech, -1 on error. */
+int engine_detect(const float *pcm, size_t n, const char *names, char *picked, size_t picked_len, float *rating) {
+    picked[0] = 0;
+    if (!lid) return -1;
+    return tinylid_detect(lid, pcm, n, names, picked, picked_len, rating);
+}
+
+/* The codes of the loaded speech model, comma-separated. */
+int engine_codes(char *out, size_t cap) {
+    out[0] = 0;
+    if (!asr) return -1;
+    for (uint32_t i = 0; i < tinyasr_lang_count(asr); i++) {
+        size_t used = strlen(out);
+        if (used + strlen(tinyasr_lang(asr, i)) + 2 > cap) break;
+        if (i) strcat(out, ",");
+        strcat(out, tinyasr_lang(asr, i));
+    }
+    return 0;
+}
+
+/* The speech model's own code for a name tinylid picked: the same code, or else the first code of its base. */
+int engine_code_for(const char *picked, char *code, size_t code_len) {
+    code[0] = 0;
+    if (!asr) return -1;
+    uint32_t n = tinyasr_lang_count(asr);
+    for (uint32_t i = 0; i < n; i++) {
+        if (!strcasecmp(tinyasr_lang(asr, i), picked)) return snprintf(code, code_len, "%s", tinyasr_lang(asr, i)) > 0 ? 0 : -1;
+    }
+    size_t base = strcspn(picked, "-_");
+    for (uint32_t i = 0; i < n; i++) {
+        const char *c = tinyasr_lang(asr, i);
+        if (strcspn(c, "-_") == base && !strncasecmp(c, picked, base)) return snprintf(code, code_len, "%s", c) > 0 ? 0 : -1;
+    }
+    return -1;
+}
+
+/* Recognizes with the loaded speech model, in the language `code` (one of its codes). Writes the text. 0 on success. */
+int engine_run(const float *pcm, size_t n, const char *code, char *text, size_t text_len) {
     text[0] = 0;
-    lang[0] = 0;
-    int found = tinylid_detect(lid, pcm, n, "en,ru", lang, lang_len, NULL);
-    if (found <= 0) return found;
+    if (!asr) return -1;
     char err[256];
-    tinyasr_file *f = tinyasr_file_new(asr, lang, 0, err, sizeof err);
+    tinyasr_file *f = tinyasr_file_new(asr, code, 0, err, sizeof err);
     if (!f) return -1;
     static const float silence[8000];   /* half a second, so the last word is not cut off */
     tinyasr_file_push(f, pcm, n);
@@ -214,11 +295,13 @@ static jbyteArray bytes(JNIEnv *env, const char *s) {
 }
 
 /* null on success, else the reason */
-JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_load(JNIEnv *env, jclass c, jstring dir) {
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_load(JNIEnv *env, jclass c, jstring dir, jstring name) {
     char err[256] = "";
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
-    int r = engine_load(d, err, sizeof err);
+    const char *s = (*env)->GetStringUTFChars(env, name, NULL);
+    int r = engine_load(d, s, err, sizeof err);
     (*env)->ReleaseStringUTFChars(env, dir, d);
+    (*env)->ReleaseStringUTFChars(env, name, s);
     return r == 0 ? NULL : bytes(env, err);
 }
 
@@ -245,15 +328,46 @@ JNIEXPORT void JNICALL Java_local_tinyvoice_Engine_denoise(JNIEnv *env, jclass c
     (*env)->ReleaseFloatArrayElements(env, pcm, p, 0);
 }
 
-/* "lang\ntext", or null on failure */
-JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_run(JNIEnv *env, jclass c, jfloatArray pcm) {
+/* The names tinylid listens for, comma-separated, for the codes given; null on failure */
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_names(JNIEnv *env, jclass c, jstring codes) {
+    const char *k = (*env)->GetStringUTFChars(env, codes, NULL);
+    char out[4096] = "";
+    engine_names(k, out, sizeof out);
+    (*env)->ReleaseStringUTFChars(env, codes, k);
+    return bytes(env, out);
+}
+
+/* tinylid's pick among the names: the name, "" for no speech, null on failure */
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_detect(JNIEnv *env, jclass c, jfloatArray pcm, jstring names,
+        jfloatArray rating) {
     jsize n = (*env)->GetArrayLength(env, pcm);
     jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
-    char lang[32], text[4096], out[4200];
-    int r = engine_run(p, (size_t)n, lang, sizeof lang, text, sizeof text);
+    const char *k = (*env)->GetStringUTFChars(env, names, NULL);
+    char picked[64] = "";
+    float probability = 0;
+    int r = engine_detect(p, (size_t)n, k, picked, sizeof picked, &probability);
+    (*env)->ReleaseStringUTFChars(env, names, k);
     (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
     if (r < 0) return NULL;
-    snprintf(out, sizeof out, "%s\n%s", lang, text);
-    return bytes(env, out);
+    if (r > 0 && rating != NULL && (*env)->GetArrayLength(env, rating) > 0)
+        (*env)->SetFloatArrayRegion(env, rating, 0, 1, &probability);
+    return bytes(env, r == 0 ? "" : picked);
+}
+
+/* the text, or null on failure */
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_run(JNIEnv *env, jclass c, jfloatArray pcm, jstring code) {
+    jsize n = (*env)->GetArrayLength(env, pcm);
+    jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    const char *k = (*env)->GetStringUTFChars(env, code, NULL);
+    char text[4096];
+    int r = engine_run(p, (size_t)n, k, text, sizeof text);
+    (*env)->ReleaseStringUTFChars(env, code, k);
+    (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
+    return r < 0 ? NULL : bytes(env, text);
+}
+
+/* TinyASR's version, which decides the model files this library can use */
+JNIEXPORT jint JNICALL Java_local_tinyvoice_Engine_version(JNIEnv *env, jclass c) {
+    return (jint)tinyasr_version();
 }
 #endif
