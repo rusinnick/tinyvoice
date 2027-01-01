@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,6 +94,98 @@ static void append(const char *json, char *out, size_t cap) {
     out[o] = 0;
 }
 
+#define FFT 512
+#define HOP 128
+#define BINS (FFT / 2 + 1)
+
+/* In-place radix-2 FFT of FFT points. */
+static void fft(float *re, float *im) {
+    for (int i = 1, j = 0; i < FFT; i++) {
+        int bit = FFT >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j |= bit;
+        if (i < j) {
+            float r = re[i], m = im[i];
+            re[i] = re[j]; im[i] = im[j];
+            re[j] = r; im[j] = m;
+        }
+    }
+    for (int len = 2; len <= FFT; len <<= 1) {
+        float a = -6.28318530718f / len;
+        for (int k = 0; k < len / 2; k++) {
+            float wr = cosf(a * k), wi = sinf(a * k);
+            for (int i = k; i < FFT; i += len) {
+                int j = i + len / 2;
+                float r = re[j] * wr - im[j] * wi, m = re[j] * wi + im[j] * wr;
+                re[j] = re[i] - r; im[j] = im[i] - m;
+                re[i] += r; im[i] += m;
+            }
+        }
+    }
+}
+
+/* The spectrum of the windowed frame that starts at x[at - FFT]; samples outside x are zero. */
+static void spectrum(const float *x, size_t n, size_t at, const float *win, float *re, float *im) {
+    for (int i = 0; i < FFT; i++) {
+        size_t p = at + i;
+        re[i] = p >= FFT && p - FFT < n ? x[p - FFT] * win[i] : 0;
+        im[i] = 0;
+    }
+    fft(re, im);
+}
+
+static int by_power(const void *a, const void *b) {
+    float x = *(const float *)a, y = *(const float *)b;
+    return (x > y) - (x < y);
+}
+
+/* Spectral subtraction of the steady hiss of the remote's mic. The noise in each frequency is judged from the quieter
+   frames of this recording; no frequency is turned down by more than 0.4 (8 dB). Leaves x as it is on failure. */
+void engine_denoise(float *x, size_t n) {
+    size_t frames = (n + FFT + HOP - 1) / HOP;
+    if (frames < 16) return;
+    float *gain = malloc(frames * BINS * sizeof *gain), *column = malloc(frames * sizeof *column);
+    float *out = calloc(n + 2 * FFT, sizeof *out), *weight = calloc(n + 2 * FFT, sizeof *weight);
+    if (gain && column && out && weight) {
+        float win[FFT], re[FFT], im[FFT];
+        for (int i = 0; i < FFT; i++) win[i] = 0.5f - 0.5f * cosf(6.28318530718f * i / (FFT - 1));
+        for (size_t f = 0; f < frames; f++) {      /* power first, turned into gains below */
+            spectrum(x, n, f * HOP, win, re, im);
+            for (int b = 0; b < BINS; b++) gain[f * BINS + b] = re[b] * re[b] + im[b] * im[b];
+        }
+        for (int b = 0; b < BINS; b++) {
+            size_t count = frames - 8;             /* not the frames that hang over the ends */
+            for (size_t f = 0; f < count; f++) column[f] = gain[(f + 4) * BINS + b];
+            qsort(column, count, sizeof *column, by_power);
+            float noise = 3 * column[count / 5];
+            for (size_t f = 0; f < frames; f++) {
+                float g = 1 - 0.8f * noise / (gain[f * BINS + b] + 1e-9f);
+                gain[f * BINS + b] = g > 0.4f ? g : 0.4f;
+            }
+        }
+        for (size_t f = 0; f < frames; f++) {
+            spectrum(x, n, f * HOP, win, re, im);
+            for (int b = 0; b < BINS; b++) {       /* smoothed over three frames, against chirps */
+                float g = (gain[(f ? f - 1 : f) * BINS + b] + gain[f * BINS + b]
+                           + gain[(f + 1 < frames ? f + 1 : f) * BINS + b]) / 3;
+                re[b] *= g;
+                im[b] *= -g;                       /* conjugate: the same FFT then inverts */
+                if (b && b < FFT / 2) { re[FFT - b] = re[b]; im[FFT - b] = -im[b]; }
+            }
+            fft(re, im);
+            for (int i = 0; i < FFT && f * HOP + i < n + 2 * FFT; i++) {
+                out[f * HOP + i] += re[i] / FFT * win[i];
+                weight[f * HOP + i] += win[i] * win[i];
+            }
+        }
+        for (size_t i = 0; i < n; i++) x[i] = weight[i + FFT] > 1e-9f ? out[i + FFT] / weight[i + FFT] : 0;
+    }
+    free(gain);
+    free(column);
+    free(out);
+    free(weight);
+}
+
 int engine_run(const float *pcm, size_t n, char *lang, size_t lang_len, char *text, size_t text_len) {
     text[0] = 0;
     lang[0] = 0;
@@ -143,6 +236,13 @@ JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_check(JNIEnv *env, jcla
     (*env)->ReleaseStringUTFChars(env, v, pv);
     (*env)->ReleaseStringUTFChars(env, l, pl);
     return r == 0 ? NULL : bytes(env, err);
+}
+
+JNIEXPORT void JNICALL Java_local_tinyvoice_Engine_denoise(JNIEnv *env, jclass c, jfloatArray pcm) {
+    jsize n = (*env)->GetArrayLength(env, pcm);
+    jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    engine_denoise(p, (size_t)n);
+    (*env)->ReleaseFloatArrayElements(env, pcm, p, 0);
 }
 
 /* "lang\ntext", or null on failure */

@@ -16,6 +16,7 @@ final class Engine {
 
     private static native byte[] load(String dir);
     private static native byte[] run(float[] pcm);
+    private static native void denoise(float[] pcm);
     private static native void unload();
     private static native byte[] check(String asr, String vad, String lid);
 
@@ -67,17 +68,16 @@ final class Engine {
     }
 
     /**
-     * What the recognizer is given: the recording without the first and last 0.1 s of sound. The remote's mic is very quiet, so the loud parts
-     * are brought up to half of full scale (at most 30 times).
+     * What the recognizer is given: the recording without the first and last 0.1 s of sound, with less hiss. The
+     * remote's mic is very quiet, so the loud parts are brought up to half of full scale (at most 30 times).
      */
     static float[] normalize(short[] pcm, int length) {
         int from = afterClick(pcm, length);
         length = beforeRelease(pcm, length) - from;
         float[] x = new float[length], m = new float[length];
-        for (int i = 0; i < length; i++) {
-            x[i] = pcm[from + i] / 32768f;
-            m[i] = Math.abs(x[i]);
-        }
+        for (int i = 0; i < length; i++) x[i] = pcm[from + i] / 32768f;
+        denoise(x);
+        for (int i = 0; i < length; i++) m[i] = Math.abs(x[i]);
         Arrays.sort(m);
         float loud = length == 0 ? 0 : m[(int) (length * 0.995)];
         float gain = loud > 0 ? Math.max(1, Math.min(30, 0.5f / loud)) : 1;

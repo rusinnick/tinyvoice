@@ -31,7 +31,9 @@ int main(int argc, char **argv) {
             n = to - from;
             memmove(s, s + from, n * sizeof *s);
         }
-        for (size_t k = 0; k < n; k++) { x[k] = s[k] / 32768.f; m[k] = x[k] < 0 ? -x[k] : x[k]; }
+        for (size_t k = 0; k < n; k++) x[k] = s[k] / 32768.f;
+        if (gain == 0) engine_denoise(x, n);
+        for (size_t k = 0; k < n; k++) m[k] = x[k] < 0 ? -x[k] : x[k];
         if (gain == 0 && n) {   /* same rule as Engine.normalize in the app */
             qsort(m, n, sizeof *m, by_value);
             float loud = m[(size_t)(n * 0.995)];

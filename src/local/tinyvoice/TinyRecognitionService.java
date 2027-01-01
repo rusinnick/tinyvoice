@@ -19,10 +19,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /** Records until told to stop (or the remote stops sending sound), then recognizes the whole phrase. */
@@ -32,6 +34,9 @@ public class TinyRecognitionService extends RecognitionService {
     static final int MAX = RATE * 20, TAIL = RATE * 3 / 10;         // 20 s; 0.3 s after "stop"
     static final int RELEASED = RATE * 8 / 10, NO_SOUND = RATE * 8; // for apps that never say "stop"
     static final int HINT = RATE * 7 / 10;                          // silence before we ask for the button
+
+    private static final String START = "start by ";                  // begins a recognition in the log
+    private static final int LOGGED = 5;                            // recognitions kept there
 
     // Extra results, for the test screen.
     static final String LANGUAGE = "language", RECORDED_MS = "recorded_ms", DECODE_MS = "decode_ms";
@@ -55,7 +60,7 @@ public class TinyRecognitionService extends RecognitionService {
     @Override protected void onStartListening(Intent intent, Callback callback) {
         cancel();
         Session session = current = new Session();
-        note("start by " + getPackageManager().getNameForUid(callback.getCallingUid()));
+        note(START + getPackageManager().getNameForUid(callback.getCallingUid()));
         boolean ours = callback.getCallingUid() == Process.myUid();    // our panel shows the hint itself
         if (!Models.ready(getFilesDir())) { noModels(callback, ours); return; }
         new Thread(() -> listen(session, callback, ours)).start();
@@ -181,15 +186,30 @@ public class TinyRecognitionService extends RecognitionService {
         });
     }
 
-    /** A short history in log.txt: this projector has no system log. */
+    /** The last few recognitions in log.txt: this projector has no system log. */
     private synchronized void note(String line) {
         Log.i(TAG, line);
         File file = new File(getExternalFilesDir(null), "log.txt");
-        try (FileWriter out = new FileWriter(file, file.length() < 100_000)) {
+        try {
+            if (line.startsWith(START) && file.exists()) keepLast(file, LOGGED - 1);
+        } catch (IOException e) {
+            Log.w(TAG, "cannot shorten the log", e);
+        }
+        try (FileWriter out = new FileWriter(file, true)) {
             out.write(new SimpleDateFormat("HH:mm:ss.SSS ", Locale.US).format(new Date()) + line + "\n");
         } catch (IOException e) {
             Log.w(TAG, "cannot write the log", e);
         }
+    }
+
+    /** Drops all but the last {@code count} recognitions from the log. */
+    private static void keepLast(File file, int count) throws IOException {
+        List<String> lines = Files.readAllLines(file.toPath());
+        int from = lines.size();
+        while (from > 0 && count > 0) {
+            if (lines.get(--from).contains(" " + START)) count--;
+        }
+        if (from > 0) Files.write(file.toPath(), lines.subList(from, lines.size()));
     }
 
     /** Keeps the latest recording only, so that you can listen to what the mic heard. */

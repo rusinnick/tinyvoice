@@ -59,6 +59,9 @@ There is no emulator setup: Android behaviour (toast, callbacks, mic) can only b
   hint rely on this.
 - **The remote's sound begins with a click.** `Engine.normalize` drops the first and the last 0.1 s of sound before
   setting the gain; `test/cli.c` does the same.
+- **Hiss is reduced before recognition** (`engine_denoise`). On clips with added hiss it about doubled the words
+  recognized, with no loss on clean ones. Stronger settings, or lower voice-detection thresholds with it, lost words.
+- **`log.txt` keeps the last 5 recognitions only.**
 - **Call `beginningOfSpeech()` only after recording.** Lampa gives up 4 s after it unless it gets partial results.
 - **Stop for apps that never say stop:** 0.8 s of silence after sound, or 8 s with no sound. The hard limit is 20 s.
 - **One language per recognition.** `tinylid_detect` chooses before `tinyasr` runs.
