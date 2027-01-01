@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
@@ -34,6 +35,7 @@ final class Models {
     static final String MANIFEST = "models.json";                 // the list of speech models, as last fetched
     static final String VAD = "silero_vad.onnx", LID = "tinylid.bin";
     private static final String INSTALLED = "installed.txt";      // "name sha256" of each file downloaded
+    private static final String REMOTE = "remote.txt";            // "name sha256" of each file on Hugging Face, as last listed
     private static final List<String> HELPER_CODES = Arrays.asList("tinylid", "tinypar", "silero-vad");
 
     /** Puts freshly downloaded files to use: must try them first, and call rename only if they work. */
@@ -116,9 +118,7 @@ final class Models {
      * Face. The library version decides which models are newer than it can use. Returns what happened.
      */
     static String update(File dir, String speech, int library, Installer installer) throws IOException {
-        Matcher sha = Pattern.compile("\"sha\":\"([0-9a-f]{40})\"").matcher(text(API));
-        if (!sha.find()) throw new IOException("unexpected answer from Hugging Face");
-        String revision = sha.group(1);
+        String revision = revision();
         String base = "https://huggingface.co/" + REPO + "/resolve/" + revision + "/";
 
         String manifest = text(base + MANIFEST);
@@ -129,6 +129,7 @@ final class Models {
         if (!found) throw new IOException(speech + " needs a newer version of Tiny Voice");
 
         Map<String, Remote> remote = list(text(API + "/tree/" + revision + "/models"));
+        writeShas(new File(dir, REMOTE), remote);
         File record = new File(dir, INSTALLED);
         Map<String, String> installed = installed(record);
         List<String> wanted = new ArrayList<>(Arrays.asList(VAD, LID, speech));
@@ -181,19 +182,85 @@ final class Models {
         return new ArrayList<>();
     }
 
-    /**
-     * The codes to pick the language from, unless the user chose others. For the model the app started with, English and
-     * Russian only: with Ukrainian too, Russian speech was taken for Ukrainian. Empty means all of the model's languages.
-     */
-    static String defaultListen(String speech) {
-        return DEFAULT.equals(speech) ? "en,ru" : "";
-    }
-
     /** The English name of a code's base language: "zh-Hans" is Chinese. */
     static String language(String code) {
         String base = code.split("[-_]", 2)[0];
         String name = new Locale(base).getDisplayLanguage(Locale.ENGLISH);
         return name.isEmpty() ? base : name;
+    }
+
+    private static String revision() throws IOException {
+        Matcher sha = Pattern.compile("\"sha\":\"([0-9a-f]{40})\"").matcher(text(API));
+        if (!sha.find()) throw new IOException("unexpected answer from Hugging Face");
+        return sha.group(1);
+    }
+
+    /**
+     * Fetches the list of speech models in the background, and saves it with the checksums on Hugging Face. Downloads
+     * nothing. done gets null when the list is up to date, or the reason it could not be fetched.
+     */
+    static void checkList(File dir, int library, Consumer<String> done) {
+        new Thread(() -> {
+            try {
+                String revision = revision();
+                String manifest = text("https://huggingface.co/" + REPO + "/resolve/" + revision + "/" + MANIFEST);
+                speeches(entries(manifest), library);
+                Files.write(new File(dir, MANIFEST).toPath(), manifest.getBytes(StandardCharsets.UTF_8));
+                writeShas(new File(dir, REMOTE), list(text(API + "/tree/" + revision + "/models")));
+                done.accept(null);
+            } catch (Throwable e) {
+                done.accept(e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        }).start();
+    }
+
+    /** The speech models that are enabled and downloaded, in the manifest's order. None without the helpers. */
+    static List<Speech> usable(File dir, List<String> enabled, int library) {
+        List<Speech> found = new ArrayList<>();
+        for (Speech s : cached(dir, library)) {
+            if (enabled.contains(s.file) && ready(dir, s.file)) found.add(s);
+        }
+        return found;
+    }
+
+    /** "not downloaded", "update available" or "up to date", for one speech model file. */
+    static String state(File dir, String file) {
+        if (!ready(dir, file)) return "not downloaded";
+        try {
+            String have = installed(new File(dir, INSTALLED)).get(file);
+            String newest = installed(new File(dir, REMOTE)).get(file);
+            if (newest != null && !newest.equals(have)) return "update available";
+        } catch (IOException e) {
+            // without the record, the file is shown as up to date
+        }
+        return "up to date";
+    }
+
+    /**
+     * The model and code for a language that tinylid picked: the code of the first model that has it, else the first code
+     * of the same base language. Null if no model has it.
+     */
+    static String[] locate(List<Speech> usable, String picked) {
+        for (Speech s : usable) {
+            for (String code : s.codes) if (code.equalsIgnoreCase(picked)) return new String[] { s.file, code };
+        }
+        for (Speech s : usable) {
+            for (String code : s.codes) {
+                if (base(code).equalsIgnoreCase(base(picked))) return new String[] { s.file, code };
+            }
+        }
+        return null;
+    }
+
+    /** The part of a code before the first "-" or "_". */
+    static String base(String code) {
+        return code.split("[-_]", 2)[0];
+    }
+
+    private static void writeShas(File file, Map<String, Remote> remote) throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (Remote r : remote.values()) text.append(r.name).append(' ').append(r.sha256).append('\n');
+        Files.write(file.toPath(), text.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     /** The file to use: the freshly downloaded one if there is one. */

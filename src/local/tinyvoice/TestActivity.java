@@ -1,6 +1,5 @@
 package local.tinyvoice;
 
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -15,13 +14,11 @@ import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.Spinner;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
@@ -37,7 +34,7 @@ import java.util.Locale;
 
 /**
  * The home screen icon: hold the remote's mic button and see what gets recognized, without any other app.
- * Also plays the recording back, to hear what the recognizer was given.
+ * Also plays the recording back, to hear what the recognizer was given, and lists the speech models.
  */
 public class TestActivity extends Panel {
     static volatile boolean inFront;    // KeyService leaves the mic button to us then
@@ -45,37 +42,41 @@ public class TestActivity extends Panel {
     private static final int WHITE = Color.WHITE, GREY = 0xFF9AA0A6, ACCENT = 0xFF8AB4F8, CARD = 0xFF303134;
 
     private final LinkedList<String> history = new LinkedList<>();
+    private final LinkedList<String> pending = new LinkedList<>();   // speech models waiting to be downloaded
+    private String current;             // the speech model being downloaded now
+    private String listNote = "";       // whether the list could be checked
     private boolean busy;
     private final Handler handler = new Handler();
 
-    private Button update, play, key;
-    private Spinner speech;
-    private ArrayAdapter<String> names;
-    private List<Models.Speech> offered = new ArrayList<>();   // in the order of the dropdown
+    private Button play, key;
     private boolean learning;           // the next key press becomes the mic button
     private TextView headline, help, said, details, earlier, models;
+    private LinearLayout list;
     private ProgressBar meter;
     private AudioTrack player;
 
-    /** Follows a download or update until it ends. */
+    /** Follows a download until it ends, then starts the next one in the queue. */
     private final Runnable progress = new Runnable() {
         @Override public void run() {
-            boolean running = Models.running(), ready = Engine.ready(TestActivity.this);
-            update.setEnabled(!running);
-            speech.setEnabled(!running);
+            boolean running = Models.running();
             play.setEnabled(!running);
-            models.setText(modelStatus(running, ready));
+            models.setText(modelStatus() + (listNote.isEmpty() ? "" : "  ·  " + listNote));
             if (running) {
                 boolean checking = Models.percent() >= 100;
                 show(checking ? "Almost done…" : "Downloading… " + Models.percent() + "%",
-                        checking ? "Checking the new speech models" : "Fetching the speech models");
+                        checking ? "Checking the new speech model" : "Fetching " + current);
                 meter.setProgress(Models.percent());
                 meter.setVisibility(View.VISIBLE);
                 handler.postDelayed(this, 500);
             } else {
-                refreshSpeeches();
+                current = null;
+                if (!pending.isEmpty()) {
+                    startNext();
+                    return;
+                }
                 idle();
                 if (Models.result() != null) help.setText(Models.result());
+                refreshList();
             }
         }
     };
@@ -129,43 +130,21 @@ public class TestActivity extends Panel {
         });
         showKey();
 
-        LinearLayout third = buttonRow(page);
-        names = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, new ArrayList<String>()) {
-            @Override public View getView(int position, View convert, ViewGroup parent) {
-                TextView t = (TextView) super.getView(position, convert, parent);
-                t.setTextColor(WHITE);
-                t.setTextSize(18);
-                return t;
-            }
-            @Override public View getDropDownView(int position, View convert, ViewGroup parent) {
-                TextView t = (TextView) super.getDropDownView(position, convert, parent);
-                t.setTextColor(WHITE);
-                t.setTextSize(18);
-                t.setPadding(dp(16), dp(12), dp(16), dp(12));
-                t.setBackgroundColor(CARD);
-                return t;
-            }
-        };
-        speech = new Spinner(this);
-        speech.setAdapter(names);
-        speech.setBackground(rounded(CARD));
-        speech.setPadding(dp(16), 0, dp(16), 0);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(460), dp(56));
-        sp.setMargins(dp(8), 0, dp(8), 0);
-        third.addView(speech, sp);
-        update = button(third, "Update model", v -> {
-            release();
-            stopPlaying();
-            busy = false;
-            Models.start(getFilesDir(), Engine.selected(this), Engine.version(), Engine.installer(this));
-            progress.run();
-        });
+        page.addView(label("Speech models: tick the ones to recognize", 16, GREY));
+        ScrollView scroll = new ScrollView(this);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        LinearLayout.LayoutParams s = new LinearLayout.LayoutParams(dp(900), dp(300));
+        s.topMargin = dp(8);
+        page.addView(scroll, s);
+
         models = label("", 16, GREY);
-        models.setPadding(0, dp(16), 0, 0);
+        models.setPadding(0, dp(12), 0, 0);
         page.addView(models);
         setContentView(page);
 
-        (Engine.ready(this) ? play : update).requestFocus();
+        (Engine.ready(this) ? play : key).requestFocus();
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, 0);
         }
@@ -211,10 +190,22 @@ public class TestActivity extends Panel {
         return b;
     }
 
+    private LinearLayout buttonRow(LinearLayout page) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(0, dp(16), 0, 0);
+        page.addView(row);
+        return row;
+    }
+
     @Override protected void onResume() {
         super.onResume();
         inFront = true;
         progress.run();
+        Models.checkList(getFilesDir(), Engine.version(), error -> handler.post(() -> {
+            listNote = error == null ? "" : "could not check for updates (" + error + ")";
+            refreshList();
+        }));
     }
 
     @Override protected void onPause() {
@@ -279,7 +270,7 @@ public class TestActivity extends Panel {
         meter.setVisibility(View.INVISIBLE);
     }
 
-    @Override public void onResults(Bundle b) {
+    @Override public void onResults(android.os.Bundle b) {
         ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         String language = b.getString(TinyRecognitionService.LANGUAGE);
         done(list == null || list.isEmpty() ? "" : list.get(0), String.format(Locale.US,
@@ -320,27 +311,90 @@ public class TestActivity extends Panel {
         idle();
     }
 
-    /** What is on the device now. Whether Hugging Face has newer files is only checked by the button. */
-    private String modelStatus(boolean running, boolean ready) {
-        if (running) return "Speech model: " + (ready ? "updating" : "downloading");
-        if (!ready) return "Speech model: " + languages() + " (not downloaded)";
-        long size = 0, newest = 0;
-        for (String name : new String[] { Models.VAD, Models.LID, Engine.selected(this) }) {
-            File file = new File(getFilesDir(), name);
-            size += file.length();
-            newest = Math.max(newest, file.lastModified());
+    /** The speech models on the screen: a tick to use one, and Get or Update where there is something to fetch. */
+    private void refreshList() {
+        list.removeAllViews();
+        File dir = getFilesDir();
+        List<String> enabled = Engine.enabled(this);
+        List<Models.Speech> offered = Models.cached(dir, Engine.version());
+        if (offered.isEmpty()) {
+            list.addView(label("The list comes from the internet: check when connected.", 18, GREY));
         }
-        return String.format(Locale.US, "Speech model: ready  ·  %s  ·  %d MB  ·  installed %s", languages(),
-                Math.round(size / 1e6), new SimpleDateFormat("d MMM yyyy", Locale.US).format(new Date(newest)));
+        for (Models.Speech s : offered) {
+            String file = s.file;
+            String state = pending.contains(file) ? "queued"
+                    : file.equals(current) ? "downloading"
+                    : Models.state(dir, file);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+
+            CheckBox box = new CheckBox(this);
+            box.setChecked(enabled.contains(file));
+            box.setOnClickListener(v -> toggle(file, box.isChecked()));
+            row.addView(box);
+
+            TextView text = label(s.names() + "\n" + state + "  ·  " + file, 18, WHITE);
+            text.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            row.addView(text, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            if ("not downloaded".equals(state)) button(row, "Get", v -> queue(file));
+            else if ("update available".equals(state)) button(row, "Update", v -> queue(file));
+            list.addView(row);
+        }
     }
 
-    /** The languages of the speech model in use, such as "English, Russian". */
-    private String languages() {
-        String chosen = Engine.selected(this);
-        for (Models.Speech s : Models.cached(getFilesDir(), Engine.version())) {
-            if (s.file.equals(chosen)) return s.names();
+    /** Ticking a model enables it; one that is not downloaded yet is downloaded first. */
+    private void toggle(String file, boolean on) {
+        if (!on) {
+            Engine.setEnabled(this, file, false);
+        } else if (Models.ready(getFilesDir(), file)) {
+            Engine.setEnabled(this, file, true);
+        } else {
+            queue(file);
+            return;
         }
-        return chosen;
+        refreshList();
+        idle();
+    }
+
+    /** Downloads a speech model, after any already waiting. It is enabled once it is downloaded. */
+    private void queue(String file) {
+        if (!pending.contains(file) && !file.equals(current)) pending.add(file);
+        if (!Models.running()) startNext();
+        refreshList();
+    }
+
+    private void startNext() {
+        if (Models.running() || pending.isEmpty()) return;
+        current = pending.removeFirst();
+        release();
+        stopPlaying();
+        busy = false;
+        Models.start(getFilesDir(), current, Engine.version(), Engine.installer(this));
+        progress.run();
+    }
+
+    /** The languages of the models in use, such as "English, Russian, Spanish". */
+    private String languages() {
+        List<String> names = new ArrayList<>();
+        for (Models.Speech s : Engine.usable(this)) {
+            for (String name : s.names().split(", ")) if (!names.contains(name)) names.add(name);
+        }
+        return String.join(", ", names);
+    }
+
+    /** What is on the device now. Whether Hugging Face has newer files is only checked when the screen opens. */
+    private String modelStatus() {
+        if (Models.running()) return "Speech models: downloading";
+        List<Models.Speech> usable = Engine.usable(this);
+        if (usable.isEmpty()) return "Speech models: none in use";
+        long size = 0;
+        for (String name : new String[] { Models.VAD, Models.LID }) size += new File(getFilesDir(), name).length();
+        for (Models.Speech s : usable) size += new File(getFilesDir(), s.file).length();
+        return String.format(Locale.US, "Speech models: %d in use  ·  %s  ·  %d MB", usable.size(), languages(),
+                Math.round(size / 1e6));
     }
 
     /** What to do next. */
@@ -348,7 +402,7 @@ public class TestActivity extends Panel {
         if (Engine.ready(this)) {
             show("Hold the mic button and speak", "Try a film title, in " + languages());
         } else {
-            show("One step before you start", "Download the speech model. This needs the internet once.");
+            show("One step before you start", "Tick a speech model below. This needs the internet once.");
         }
         meter.setVisibility(View.INVISIBLE);
     }
@@ -388,61 +442,6 @@ public class TestActivity extends Panel {
     private void stopPlaying() {
         if (player != null) player.release();
         player = null;
-    }
-
-    private LinearLayout buttonRow(LinearLayout page) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(0, dp(16), 0, 0);
-        page.addView(row);
-        return row;
-    }
-
-    /** The dropdown: the speech models that TinyASR offers, with "saved" after those on the device. */
-    private void refreshSpeeches() {
-        String chosen = Engine.selected(this);
-        offered = new ArrayList<>(Models.cached(getFilesDir(), Engine.version()));
-        boolean found = false;
-        for (Models.Speech s : offered) found |= s.file.equals(chosen);
-        if (!found) offered.add(0, new Models.Speech(chosen, new ArrayList<String>()));
-        List<String> labels = new ArrayList<>();
-        int at = 0;
-        for (int i = 0; i < offered.size(); i++) {
-            Models.Speech s = offered.get(i);
-            if (s.file.equals(chosen)) at = i;
-            String words = s.codes.isEmpty() ? s.file : s.names();
-            labels.add(Models.ready(getFilesDir(), s.file) ? words + "  ·  saved" : words);
-        }
-        names.clear();
-        names.addAll(labels);
-        speech.setSelection(at, false);
-        if (speech.getOnItemSelectedListener() == null) speech.setOnItemSelectedListener(picked);
-    }
-
-    /** Only a choice that differs from the model in use does anything; the refresh itself selects the model in use. */
-    private final AdapterView.OnItemSelectedListener picked = new AdapterView.OnItemSelectedListener() {
-        @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-            if (position >= offered.size() || Models.running()) return;
-            String file = offered.get(position).file;
-            if (!file.equals(Engine.selected(TestActivity.this))) choose(file);
-        }
-
-        @Override public void onNothingSelected(AdapterView<?> parent) { }
-    };
-
-    /** Makes a model the one in use: at once if it is downloaded, else once it is downloaded. */
-    private void choose(String file) {
-        release();
-        stopPlaying();
-        busy = false;
-        if (Models.ready(getFilesDir(), file)) {
-            Engine.select(this, file);
-            refreshSpeeches();
-            idle();
-            return;
-        }
-        Models.start(getFilesDir(), file, Engine.version(), Engine.installer(this));
-        progress.run();
     }
 
     private void show(String state, String hint) {

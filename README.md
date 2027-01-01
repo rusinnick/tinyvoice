@@ -10,8 +10,8 @@ including ones without Google services. Your speech is recognized on the device 
 1. **Download** `tinyvoice-<version>.apk` from the [latest release](https://github.com/rusinnick/tinyvoice/releases/latest).
 2. **Install it** from a [flash drive](#install-from-a-flash-drive) or [with `adb`](#install-with-adb).
 3. **Open Tiny Voice** and allow it to use the microphone.
-4. **Press "Download speech model"** (about 39 MB for English and Russian). You need the internet for this once.
-   Other languages: pick them in the **Speech model** dropdown on Tiny Voice's screen.
+4. **Tick a speech model** on Tiny Voice's screen (about 39 MB for English, Russian and Ukrainian). It downloads the first time. You need the internet for this once.
+   Tick more models for more languages. The language is picked among all the ticked ones.
 5. **Hold the remote's mic button and speak.** The screen shows what it heard.
 
 ### Install from a flash drive

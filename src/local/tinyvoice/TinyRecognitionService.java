@@ -106,7 +106,7 @@ public class TinyRecognitionService extends RecognitionService {
             callback.endOfSpeech();
             long start = SystemClock.elapsedRealtime();
             Engine.prepare(this);
-            String[] result = Engine.recognize(pcm, length);
+            String[] result = Engine.recognize(this, pcm, length);
             long took = SystemClock.elapsedRealtime() - start;
             note("language " + result[0] + ", " + took + " ms: [" + result[1] + "]");
             if (session.cancelled) return;
