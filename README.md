@@ -84,8 +84,8 @@ Other TVs have not been tried. Another TV should work if it has:
 Tiny Voice knows you have stopped speaking by the exact silence that the H6 remote sends when its button is not held.
 With a microphone that is always on, it may keep recording until the app stops it, or for 20 seconds.
 
-Even on the H6, the test screen, app list, model download, hints and sound level have **not been tried yet**. A 5 second
-phrase took about 1.4 s to recognize there.
+On the H6, the test screen, app list, model downloads, hints and sound-level adjustment have all been tested and work. A
+5-second phrase took about 1.4 seconds to recognize.
 
 ## Privacy
 
