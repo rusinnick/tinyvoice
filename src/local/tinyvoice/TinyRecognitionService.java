@@ -37,7 +37,7 @@ public class TinyRecognitionService extends RecognitionService {
     private static final int LOGGED = 5;                            // recognitions kept there
 
     // Extra results, for the test screen.
-    static final String LANGUAGE = "language", RECORDED_MS = "recorded_ms", DECODE_MS = "decode_ms";
+    static final String LANGUAGE = "language", LANGUAGE_RATING = "language_rating", RECORDED_MS = "recorded_ms", DECODE_MS = "decode_ms";
     static final String TEST_RECORDING = "test_recording";
     private static volatile short[] lastTestRecording;
 
@@ -128,15 +128,16 @@ public class TinyRecognitionService extends RecognitionService {
             callback.endOfSpeech();
             long start = SystemClock.elapsedRealtime();
             Engine.prepare(this);
-            String[] result = Engine.recognize(this, pcm, length);
+            Engine.Result result = Engine.recognize(this, pcm, length);
             long took = SystemClock.elapsedRealtime() - start;
-            note("language " + result[0] + ", " + took + " ms: [" + result[1] + "]");
+            note("language " + result.language + ", " + took + " ms: [" + result.text + "]");
             if (session.cancelled) return;
-            if (trim(result[1]).isEmpty()) { callback.error(SpeechRecognizer.ERROR_NO_MATCH); return; }
+            if (trim(result.text).isEmpty()) { callback.error(SpeechRecognizer.ERROR_NO_MATCH); return; }
             Bundle bundle = new Bundle();
             bundle.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,
-                    new ArrayList<>(Collections.singletonList(trim(result[1]))));
-            bundle.putString(LANGUAGE, result[0]);
+                    new ArrayList<>(Collections.singletonList(trim(result.text))));
+            bundle.putString(LANGUAGE, result.language);
+            if (!Float.isNaN(result.languageRating)) bundle.putFloat(LANGUAGE_RATING, result.languageRating);
             bundle.putLong(RECORDED_MS, length * 1000L / RATE);
             bundle.putLong(DECODE_MS, took);
             callback.results(bundle);

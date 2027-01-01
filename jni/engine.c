@@ -233,10 +233,10 @@ int engine_names(const char *codes, char *out, size_t cap) {
 
 /* tinylid's pick among the names (from engine_names): writes it to picked. Returns 1 if a language was heard, 0 if
    there was no speech, -1 on error. */
-int engine_detect(const float *pcm, size_t n, const char *names, char *picked, size_t picked_len) {
+int engine_detect(const float *pcm, size_t n, const char *names, char *picked, size_t picked_len, float *rating) {
     picked[0] = 0;
     if (!lid) return -1;
-    return tinylid_detect(lid, pcm, n, names, picked, picked_len, NULL);
+    return tinylid_detect(lid, pcm, n, names, picked, picked_len, rating);
 }
 
 /* The codes of the loaded speech model, comma-separated. */
@@ -338,15 +338,19 @@ JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_names(JNIEnv *env, jcla
 }
 
 /* tinylid's pick among the names: the name, "" for no speech, null on failure */
-JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_detect(JNIEnv *env, jclass c, jfloatArray pcm, jstring names) {
+JNIEXPORT jbyteArray JNICALL Java_local_tinyvoice_Engine_detect(JNIEnv *env, jclass c, jfloatArray pcm, jstring names,
+        jfloatArray rating) {
     jsize n = (*env)->GetArrayLength(env, pcm);
     jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
     const char *k = (*env)->GetStringUTFChars(env, names, NULL);
     char picked[64] = "";
-    int r = engine_detect(p, (size_t)n, k, picked, sizeof picked);
+    float probability = 0;
+    int r = engine_detect(p, (size_t)n, k, picked, sizeof picked, &probability);
     (*env)->ReleaseStringUTFChars(env, names, k);
     (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
     if (r < 0) return NULL;
+    if (r > 0 && rating != NULL && (*env)->GetArrayLength(env, rating) > 0)
+        (*env)->SetFloatArrayRegion(env, rating, 0, 1, &probability);
     return bytes(env, r == 0 ? "" : picked);
 }
 

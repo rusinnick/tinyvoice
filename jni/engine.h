@@ -10,8 +10,8 @@ int  engine_check(const char *asr_path, const char *vad_path, const char *lid_pa
 void engine_denoise(float *x, size_t n);
 /* Codes (comma-separated) to names tinylid picks from; returns how many names. */
 int  engine_names(const char *codes, char *out, size_t cap);
-/* Which of the names is spoken: 1 and the name, 0 for no speech, -1 on error. */
-int  engine_detect(const float *pcm, size_t n, const char *names, char *picked, size_t picked_len);
+/* Which of the names is spoken: 1 and the name/rating, 0 for no speech, -1 on error. */
+int  engine_detect(const float *pcm, size_t n, const char *names, char *picked, size_t picked_len, float *rating);
 /* The loaded speech model's codes, comma-separated, and the code for a picked name. */
 int  engine_codes(char *out, size_t cap);
 int  engine_code_for(const char *picked, char *code, size_t code_len);

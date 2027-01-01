@@ -15,7 +15,7 @@ static int pick(const float *x, size_t n, char *code, size_t code_len) {
     int count = engine_names(codes, names, sizeof names);
     if (count == 0) { snprintf(code, code_len, "%.*s", (int)strcspn(codes, ","), codes); return 1; }
     if (count == 1) return engine_code_for(names, code, code_len) == 0 ? 1 : -1;
-    int found = engine_detect(x, n, names, picked, sizeof picked);
+    int found = engine_detect(x, n, names, picked, sizeof picked, NULL);
     if (found <= 0) return found;
     return engine_code_for(picked, code, code_len) == 0 ? 1 : -1;
 }

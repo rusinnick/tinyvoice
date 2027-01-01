@@ -24,7 +24,7 @@ final class Engine {
     private static native byte[] check(String asr, String vad, String lid);
     private static native void denoise(float[] pcm);
     private static native byte[] names(String codes);
-    private static native byte[] detect(float[] pcm, String names);
+    private static native byte[] detect(float[] pcm, String names, float[] rating);
     private static native byte[] run(float[] pcm, String code);
     /** The version of TinyASR, which decides which speech models can be used. */
     static native int version();
@@ -99,15 +99,23 @@ final class Engine {
         return (speech, asr, vad, lid, rename) -> install(context, speech, asr, vad, lid, rename, selected);
     }
 
-    /**
-     * Returns {language, text}; both are empty if there was no speech. The language is picked among the languages of all
-     * the usable models, and the model that has it is loaded if it is not already.
-     */
-    static synchronized String[] recognize(Context context, short[] pcm, int length) throws IOException {
+    static final class Result {
+        final String language, text;
+        final float languageRating;
+
+        Result(String language, String text, float languageRating) {
+            this.language = language;
+            this.text = text;
+            this.languageRating = languageRating;
+        }
+    }
+
+    /** The language is picked among usable models; rating is available when tinylid compares multiple candidates. */
+    static synchronized Result recognize(Context context, short[] pcm, int length) throws IOException {
         List<Models.Speech> usable = usable(context);
         if (usable.isEmpty()) throw new IOException("no speech model is ready");
         float[] speech = normalize(pcm, length);
-        if (speech.length == 0) return new String[] { "", "" };
+        if (speech.length == 0) return new Result("", "", Float.NaN);
 
         StringBuilder codes = new StringBuilder();
         for (Models.Speech s : usable) {
@@ -120,15 +128,16 @@ final class Engine {
         if (listed == null) throw new IOException("cannot list the languages");
         String names = new String(listed, StandardCharsets.UTF_8);
         String picked;
+        float[] rating = { Float.NaN };
         if (names.isEmpty()) {
             picked = usable.get(0).codes.get(0);               // tinylid knows none of them: the first language
         } else if (!names.contains(",")) {
             picked = names;                                    // only one language: nothing to choose
         } else {
-            byte[] heard = detect(speech, names);
+            byte[] heard = detect(speech, names, rating);
             if (heard == null) throw new IOException("language detection failed");
             picked = new String(heard, StandardCharsets.UTF_8);
-            if (picked.isEmpty()) return new String[] { "", "" };
+            if (picked.isEmpty()) return new Result("", "", Float.NaN);
         }
 
         String[] where = Models.locate(usable, picked);
@@ -137,7 +146,7 @@ final class Engine {
         if (error != null) throw new IOException(new String(error, StandardCharsets.UTF_8));
         byte[] text = run(speech, where[1]);
         if (text == null) throw new IOException("recognition failed");
-        return new String[] { where[1], new String(text, StandardCharsets.UTF_8) };
+        return new Result(where[1], new String(text, StandardCharsets.UTF_8), rating[0]);
     }
 
     /**

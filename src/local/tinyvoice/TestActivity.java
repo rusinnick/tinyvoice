@@ -50,13 +50,14 @@ public class TestActivity extends Panel {
     private final Map<String, String> modelFiles = new HashMap<>();
     private String current;             // the speech model being downloaded now
     private List<String> currentLanguages = new ArrayList<>();
-    private String listNote = "";       // whether the list could be checked
     private boolean busy;
+    private boolean observingDownload;
     private final Handler handler = new Handler();
 
     private Button play, key;
     private boolean learning;           // the next key press becomes the mic button
-    private TextView headline, help, said, details, models;
+    private boolean restoreKeyFocus;
+    private TextView headline, help, setupStatus, languageHelp, said, details, models;
     private LinearLayout list;
     private ProgressBar meter;
     private AudioTrack player;
@@ -67,9 +68,11 @@ public class TestActivity extends Panel {
         @Override public void run() {
             boolean running = Models.running();
             updatePlaybackButton();
-            models.setText(modelStatus() + (listNote.isEmpty() ? "" : "  ·  " + listNote));
+            updateModelSummary();
             updateRowProgress();
             if (running) {
+                observingDownload = true;
+                if (!busy) showLanguage("Downloading speech model… Recording is available when the download finishes.");
                 handler.postDelayed(this, 500);
             } else {
                 current = null;
@@ -78,7 +81,10 @@ public class TestActivity extends Panel {
                     return;
                 }
                 idle();
-                if (Models.result() != null) help.setText(Models.result());
+                if (observingDownload) {
+                    observingDownload = false;
+                    if (Models.result() != null) showLanguage(Models.result());
+                }
                 refreshList();
             }
         }
@@ -88,27 +94,58 @@ public class TestActivity extends Panel {
         super.onCreate(saved);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setGravity(Gravity.CENTER);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
         page.setBackgroundColor(0xFF202124);
-        page.setPadding(dp(48), dp(24), dp(48), dp(24));
+        page.setPadding(dp(40), dp(16), dp(40), dp(16));
 
-        page.addView(label("Tiny Voice", 18, ACCENT));
-        headline = label("", 32, WHITE);
-        page.addView(headline);
-        help = label("", 18, GREY);
-        page.addView(help);
-
-        meter = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        meter.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(dp(360), dp(12));
-        m.topMargin = dp(12);
-        page.addView(meter, m);
+        TextView brand = label("TINY VOICE", 16, ACCENT);
+        brand.setGravity(Gravity.CENTER);
+        page.addView(brand, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setBackground(rounded(CARD));
         card.setPadding(dp(24), dp(16), dp(24), dp(16));
+        headline = label("", 26, WHITE);
+        headline.setGravity(Gravity.CENTER);
+        headline.setSingleLine(true);
+        headline.setEllipsize(TextUtils.TruncateAt.END);
+        card.addView(headline, new LinearLayout.LayoutParams(-1, -2));
+        help = label("", 18, GREY);
+        help.setGravity(Gravity.CENTER);
+        card.addView(help);
+
+        LinearLayout controls = buttonRow(card);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(0, dp(8), 0, 0);
+        key = button(controls, "", v -> {
+            if (busy) return;
+            learning = true;
+            clearSetupStatus();
+            key.setText("Press mic button now · Back to cancel");
+        });
+        showKey();
+
+        setupStatus = label("", 14, GREY);
+        setupStatus.setGravity(Gravity.CENTER);
+        setupStatus.setVisibility(View.GONE);
+        card.addView(setupStatus);
+
+        meter = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        meter.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(-1, dp(12));
+        m.topMargin = dp(12);
+        card.addView(meter, m);
+
+        LinearLayout result = new LinearLayout(this);
+        result.setOrientation(LinearLayout.VERTICAL);
+        result.setGravity(Gravity.CENTER_HORIZONTAL);
+        result.setVisibility(View.GONE);
+        result.setPadding(0, dp(8), 0, 0);
+        result.addView(label("Latest result", 14, GREY));
         said = label("", 28, WHITE);
+        said.setGravity(Gravity.CENTER);
         said.setMaxLines(3);
         said.setFocusable(true);
         said.setPadding(dp(8), dp(4), dp(8), dp(4));
@@ -122,37 +159,50 @@ public class TestActivity extends Panel {
         resultBack.addState(new int[] {}, resultNormal);
         said.setBackground(resultBack);
         said.setOnClickListener(v -> searchLatest());
-        card.addView(said);
+        result.addView(said);
         details = label("", 16, GREY);
-        card.addView(details);
-        LinearLayout playback = buttonRow(card);
-        playback.setVisibility(View.GONE);
+        details.setGravity(Gravity.CENTER);
+        result.addView(details);
+        LinearLayout playback = new LinearLayout(this);
+        playback.setGravity(Gravity.CENTER);
+        playback.setPadding(0, dp(8), 0, 0);
+        result.addView(playback, new LinearLayout.LayoutParams(-1, -2));
         play = button(playback, "Play recording", v -> play());
-        LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(dp(640), -2);
-        c.topMargin = dp(16);
+        play.setVisibility(View.GONE);
+        card.addView(result);
+        LinearLayout.LayoutParams c = new LinearLayout.LayoutParams(-1, -2);
+        c.topMargin = dp(8);
         page.addView(card, c);
-        card.setVisibility(View.GONE);
 
-        LinearLayout controls = buttonRow(page);
-        key = button(controls, "", v -> {
-            if (busy) return;
-            learning = true;
-            show("Press your mic button", "Press Back to keep the current one");
-        });
-        showKey();
+        LinearLayout languageHeader = new LinearLayout(this);
+        languageHeader.setOrientation(LinearLayout.VERTICAL);
+        languageHeader.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.topMargin = dp(8);
+        page.addView(languageHeader, titleParams);
+        TextView languageTitle = label("Languages", 18, WHITE);
+        languageTitle.setGravity(Gravity.CENTER);
+        languageHeader.addView(languageTitle, new LinearLayout.LayoutParams(-1, -2));
+        models = label("", 14, GREY);
+        models.setGravity(Gravity.CENTER);
+        models.setMaxLines(2);
+        models.setEllipsize(TextUtils.TruncateAt.END);
+        languageHeader.addView(models, new LinearLayout.LayoutParams(-1, -2));
 
-        page.addView(label("Tap a language to enable it; its model downloads if needed. Green means active.", 16, GREY));
+        languageHelp = label("Select a language to enable it; its model downloads if needed. Green means active.", 14, GREY);
+        languageHelp.setGravity(Gravity.CENTER);
+        page.addView(languageHelp);
+
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackground(rounded(0xFF26272A));
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(8), dp(4), dp(8), dp(4));
         scroll.addView(list);
-        LinearLayout.LayoutParams s = new LinearLayout.LayoutParams(dp(900), dp(300));
-        s.topMargin = dp(8);
+        LinearLayout.LayoutParams s = new LinearLayout.LayoutParams(-1, 0, 1);
+        s.topMargin = dp(6);
         page.addView(scroll, s);
-
-        models = label("", 16, GREY);
-        models.setPadding(0, dp(12), 0, 0);
-        page.addView(models);
         setContentView(page);
         updateModelSummary();
 
@@ -215,9 +265,19 @@ public class TestActivity extends Panel {
         inFront = true;
         progress.run();
         Models.checkList(getFilesDir(), Engine.version(), error -> handler.post(() -> {
-            listNote = error == null ? "" : "could not check for updates (" + error + ")";
+            if (error != null) showLanguage("Could not check for model updates (" + error + ").");
             refreshList();
         }));
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 0) return;
+        if (grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (!Models.running()) idle();
+        } else {
+            showConfiguration("Microphone permission needed. Allow access in system settings to test speech.");
+        }
     }
 
     @Override protected void onPause() {
@@ -227,6 +287,8 @@ public class TestActivity extends Panel {
         stopPlaying();
         busy = false;
         learning = false;
+        showKey();
+        updatePlaybackButton();
         super.onPause();
     }
 
@@ -236,6 +298,7 @@ public class TestActivity extends Panel {
         if (!learning || e.getAction() != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(e);
         if (code == KeyEvent.KEYCODE_BACK) {
             learning = false;
+            showKey();
             idle();
             return true;
         }
@@ -254,14 +317,26 @@ public class TestActivity extends Panel {
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         if (code != KeyService.micKey(this)) return super.onKeyDown(code, e);
-        if (e.getRepeatCount() == 0 && !busy && !Models.running() && Engine.ready(this)) {
+        if (e.getRepeatCount() == 0 && !busy) {
+            if (Models.running()) {
+                showLanguage("Downloading speech model… Recording is available when the download finishes.");
+                return true;
+            }
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                showConfiguration("Microphone permission needed. Allow access in system settings to test speech.");
+                return true;
+            }
+            if (!Engine.ready(this)) {
+                idle();
+                return true;
+            }
             busy = true;
             latestText = null;
             TinyRecognitionService.clearTestRecording();
             updatePlaybackButton();
             release();
             stopPlaying();
-            show("Listening…", "Let go of the button when you're done");
+            showTest("Listening…", "Let go of the button when you're done");
             meter.setProgress(0);
             meter.setVisibility(View.VISIBLE);
             listen(true);
@@ -281,8 +356,8 @@ public class TestActivity extends Panel {
     }
 
     @Override public void onEndOfSpeech() {
-        show("One moment…", "Working out what you said");
-        meter.setVisibility(View.INVISIBLE);
+        showTest("One moment…", "Working out what you said");
+        meter.setVisibility(View.GONE);
     }
 
     @Override public void onResults(android.os.Bundle b) {
@@ -290,11 +365,21 @@ public class TestActivity extends Panel {
         String language = b.getString(TinyRecognitionService.LANGUAGE);
         String words = list == null || list.isEmpty() ? "" : list.get(0);
         latestText = words.replaceAll("[.,!?\\u2026\\s]+$", "");
-        done(words, String.format(Locale.US,
-                "%s  ·  %.1f s recorded  ·  %.1f s to recognize",
-                Models.language(language),
+        StringBuilder about = new StringBuilder();
+        if (language != null && !language.trim().isEmpty() && !"empty".equalsIgnoreCase(language.trim())) {
+            about.append(Models.language(language));
+            if (b.containsKey(TinyRecognitionService.LANGUAGE_RATING)) {
+                float rating = b.getFloat(TinyRecognitionService.LANGUAGE_RATING);
+                if (!Float.isNaN(rating) && !Float.isInfinite(rating)) {
+                    about.append(String.format(Locale.US, " · %.0f%%", rating * 100));
+                }
+            }
+        }
+        if (about.length() > 0) about.append("  ·  ");
+        about.append(String.format(Locale.US, "%.1f s recorded  ·  %.1f s decoded",
                 b.getLong(TinyRecognitionService.RECORDED_MS) / 1000.0,
                 b.getLong(TinyRecognitionService.DECODE_MS) / 1000.0));
+        done(words, about.toString());
     }
 
     @Override public void onError(int code) {
@@ -357,7 +442,7 @@ public class TestActivity extends Panel {
             row.setBackground(modelRowBackground(use));
             row.setFocusable(true);
             row.setOnClickListener(v -> {
-                if (!working) toggle(code, file, !use);
+                if (!working && !busy) toggle(code, file, !use);
             });
 
             modelCell(row, language.name(), 2.6f, WHITE);
@@ -374,7 +459,7 @@ public class TestActivity extends Panel {
                 modelProgressBars.put(code, progress);
             } else if ("update available".equals(state)) {
                 Button update = modelActionButton(row, "Update", v -> queue(file, enabledForFile(file, enabled, offered)));
-                update.setEnabled(!working);
+                update.setEnabled(!working && !busy);
             } else {
                 Space spacer = new Space(this);
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(116), dp(1));
@@ -495,6 +580,7 @@ public class TestActivity extends Panel {
 
     /** Enables a language, downloading its model first if needed, or removes an unused file when disabling. */
     private void toggle(String language, String file, boolean on) {
+        if (busy) return;
         String problem = null;
         if (!on) {
             Engine.disable(this, language);
@@ -513,11 +599,13 @@ public class TestActivity extends Panel {
         }
         refreshList();
         idle();
-        if (problem != null) help.setText("Disabled, but could not remove the model: " + problem);
+        updateModelSummary();
+        if (problem != null) showLanguage("Disabled, but could not remove the model: " + problem);
     }
 
     /** Downloads or updates a speech model after any already waiting. */
     private void queue(String file, List<String> enableLanguages) {
+        if (busy) return;
         if (!pending.contains(file) && !file.equals(current)) {
             pending.add(file);
         }
@@ -581,7 +669,7 @@ public class TestActivity extends Panel {
     }
 
     private void updateModelSummary() {
-        if (models != null) models.setText(modelStatus() + (listNote.isEmpty() ? "" : "  ·  " + listNote));
+        if (models != null) models.setText(modelStatus());
     }
 
     private void searchLatest() {
@@ -591,29 +679,43 @@ public class TestActivity extends Panel {
 
     private void updatePlaybackButton() {
         boolean hasRecording = TinyRecognitionService.hasTestRecording();
-        View row = (View) play.getParent();
         boolean hadFocus = play.hasFocus();
-        row.setVisibility(hasRecording ? View.VISIBLE : View.GONE);
+        if (busy && (key.hasFocus() || (!hasRecording && hadFocus))) restoreKeyFocus = true;
+        play.setVisibility(hasRecording ? View.VISIBLE : View.GONE);
         play.setEnabled(hasRecording && !Models.running() && !busy);
-        if (!hasRecording && hadFocus) key.requestFocus();
+        key.setEnabled(!busy);
+        if (!busy && restoreKeyFocus) {
+            restoreKeyFocus = false;
+            key.requestFocus();
+        } else if (!hasRecording && hadFocus && key.isEnabled()) {
+            key.requestFocus();
+        }
     }
 
     /** What to do next. */
     private void idle() {
         if (Engine.ready(this)) {
-            show("Hold the mic button and speak", "Try a film title, in " + languages());
+            showTest("Hold mic to speak", "");
         } else {
-            show("One step before you start", "Tap a language below. Its model downloads the first time.");
+            showTest("Hold mic to speak", "Enable a language below to download its speech model and start testing.");
         }
-        meter.setVisibility(View.INVISIBLE);
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showConfiguration("Microphone permission needed. Allow access in system settings to test speech.");
+        } else {
+            clearSetupStatus();
+        }
+        meter.setVisibility(View.GONE);
     }
 
     /** Plays this screen's latest in-memory recording with the same gain the recognizer gets. */
     private void play() {
-        if (busy) return;
+        if (busy || Models.running()) return;
         stopPlaying();
         short[] pcm = TinyRecognitionService.testRecording();
-        if (Engine.beforeRelease(pcm, pcm.length) == Engine.afterClick(pcm, pcm.length)) { help.setText("Nothing recorded yet"); return; }
+        if (Engine.beforeRelease(pcm, pcm.length) == Engine.afterClick(pcm, pcm.length)) {
+            showConfiguration("Nothing recorded to play.");
+            return;
+        }
         float[] loud = Engine.normalize(pcm, pcm.length);
         player = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
@@ -632,8 +734,22 @@ public class TestActivity extends Panel {
         player = null;
     }
 
-    private void show(String state, String hint) {
+    private void showTest(String state, String hint) {
         headline.setText(state);
         help.setText(hint);
+    }
+
+    private void showConfiguration(String message) {
+        setupStatus.setText(message);
+        setupStatus.setVisibility(View.VISIBLE);
+    }
+
+    private void clearSetupStatus() {
+        setupStatus.setText("");
+        setupStatus.setVisibility(View.GONE);
+    }
+
+    private void showLanguage(String message) {
+        languageHelp.setText(message);
     }
 }
